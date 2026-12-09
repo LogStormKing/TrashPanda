@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TrashPanda.App/TrashPanda.App.csproj" />
+    <Project Path="src/TrashPanda.Core/TrashPanda.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TrashPanda.Core.Tests/TrashPanda.Core.Tests.csproj" />
+  </Folder>
+</Solution>

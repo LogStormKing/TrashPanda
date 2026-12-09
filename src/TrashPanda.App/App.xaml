@@ -1,0 +1,30 @@
+﻿<Application x:Class="TrashPanda.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:conv="clr-namespace:TrashPanda.App.Converters">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ui:ThemesDictionary Theme="Dark" />
+                <ui:ControlsDictionary />
+            </ResourceDictionary.MergedDictionaries>
+
+            <conv:BytesConverter x:Key="Bytes" />
+            <conv:CountConverter x:Key="Count" />
+            <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+            <conv:BoolToVisibilityConverter x:Key="InverseBoolToVis" Invert="True" />
+            <conv:InverseBoolConverter x:Key="Not" />
+            <conv:RiskToBrushConverter x:Key="RiskBrush" />
+            <conv:RiskToTextConverter x:Key="RiskText" />
+            <conv:VerdictToBrushConverter x:Key="VerdictBrush" />
+            <conv:HealthToBrushConverter x:Key="HealthBrush" />
+            <conv:NotNullToVisibilityConverter x:Key="NotNullToVis" />
+            <conv:IndexEqualsConverter x:Key="IndexEq" />
+
+            <SolidColorBrush x:Key="BarBrush" Color="#F09A3E" />
+            <SolidColorBrush x:Key="BarTrackBrush" Color="#22FFFFFF" />
+            <SolidColorBrush x:Key="MutedText" Color="#A0A0A0" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
