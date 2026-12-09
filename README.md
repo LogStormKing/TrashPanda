@@ -108,3 +108,7 @@ Gereksinim: Windows 10 sürüm 2004 (19041) veya üstü.
 - **Silme günlüğü:** karantina, Çöp Kutusu, kalıcı silme ve program kaldırmalar tarih, yöntem ve boyutla kaydedilir
 
 Uygulama verileri `%LOCALAPPDATA%\TrashPanda` altında durur: `Gecmis`, `Karantina`, `zamanlama.json`, `ayarlar.json`, `silme-gunlugu.jsonl`.
+
+## Lisans
+
+MIT. Ayrıntılar için [LICENSE](LICENSE) dosyasına bakın.
