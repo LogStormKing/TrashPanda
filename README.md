@@ -21,7 +21,9 @@ Tek dosyalık exe (kurulum gerektirmez, `dist\` klasörüne yazılır):
 ./build/publish.ps1 -FrameworkDependent  # .NET 10 yüklü bilgisayarlar için küçük exe
 ```
 
-Kurulum: `dist\Kur.cmd` dosyasına çift tıklayın. Program `%LOCALAPPDATA%\Programs\TrashPanda` klasörüne kopyalanır, Başlat menüsüne eklenir ve Ayarlar > Uygulamalar listesinden kaldırılabilir. Yönetici izni gerekmez. Masaüstü kısayolu için: `Kur.cmd -Desktop`.
+Betik `dist\` klasörüne tek başına çalışan exe'yi, kurulum zip'ini (`exe` + `Kur.cmd` + `install.ps1` + `BENIOKU.txt`) ve `SHA256SUMS.txt` dosyasını yazar. Zip çıkarılıp `Kur.cmd` çalıştırılınca program `%LOCALAPPDATA%\Programs\TrashPanda` klasörüne kurulur, Başlat menüsüne eklenir ve Ayarlar > Uygulamalar listesinden kaldırılabilir. Yönetici izni gerekmez. Masaüstü kısayolu için: `Kur.cmd -Desktop`.
+
+**Sürüm yayınlama:** `v0.1.0` gibi bir etiket gönderildiğinde GitHub Actions bu dosyaları derleyip `.github/release-notes.md` açıklamasıyla bir GitHub Release oluşturur.
 
 Testler:
 

@@ -34,9 +34,25 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish başarısız oldu." }
 
 New-Item -ItemType Directory -Force $dist | Out-Null
 $suffix = if ($FrameworkDependent) { "-fd" } else { "" }
-$target = Join-Path $dist "TrashPanda-$version-$Runtime$suffix.exe"
+$name = "TrashPanda-$version-$Runtime$suffix"
+Get-ChildItem $dist -Filter "$name*" -ErrorAction SilentlyContinue | Remove-Item -Force
+
+# 1) Tek başına çalışan exe
+$target = Join-Path $dist "$name.exe"
 Copy-Item (Join-Path $out "TrashPanda.exe") $target -Force
-Copy-Item (Join-Path $PSScriptRoot "install.ps1"), (Join-Path $PSScriptRoot "Kur.cmd") $dist -Force
-$hash = (Get-FileHash $target -Algorithm SHA256).Hash
-"{0}  {1}" -f $hash.ToLower(), (Split-Path $target -Leaf) | Set-Content "$target.sha256" -Encoding ascii
-"Hazır: $target ({0:N1} MB)" -f ((Get-Item $target).Length / 1MB)
+
+# 2) Kurulum paketi: exe + Kur.cmd + install.ps1 + BENIOKU.txt
+$stage = Join-Path $root "artifacts\zip\$name"
+Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $stage | Out-Null
+Copy-Item (Join-Path $out "TrashPanda.exe") (Join-Path $stage "TrashPanda.exe")
+Copy-Item (Join-Path $PSScriptRoot "install.ps1"), (Join-Path $PSScriptRoot "Kur.cmd"), (Join-Path $PSScriptRoot "BENIOKU.txt") $stage
+$zip = Join-Path $dist "$name-kurulum.zip"
+Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -Force
+
+# 3) Doğrulama özetleri
+$sums = foreach ($f in $target, $zip) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
+$sums | Set-Content (Join-Path $dist "SHA256SUMS.txt") -Encoding ascii
+
+"Hazır:"
+foreach ($f in $target, $zip) { "  {0} ({1:N1} MB)" -f (Split-Path $f -Leaf), ((Get-Item $f).Length / 1MB) }

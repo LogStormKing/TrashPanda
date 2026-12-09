@@ -1,0 +1,22 @@
+﻿TrashPanda - kurulum
+====================
+
+1. Bu zip dosyasını bir klasöre çıkarın (sağ tık > Tümünü ayıkla).
+   Zip'in içinden doğrudan çalıştırmayın.
+2. Kur.cmd dosyasına çift tıklayın.
+   - Program %LOCALAPPDATA%\Programs\TrashPanda klasörüne kopyalanır.
+   - Başlat menüsüne "TrashPanda" kısayolu eklenir.
+   - Yönetici izni gerekmez.
+3. Kaldırmak için: Ayarlar > Uygulamalar > TrashPanda > Kaldır.
+
+Kurmadan kullanmak isterseniz TrashPanda.exe dosyasına çift tıklamanız yeterli.
+
+Windows "Windows bilgisayarınızı korudu" uyarısı gösterirse:
+"Ek bilgi" > "Yine de çalıştır". Uygulama dijital olarak imzalanmadığı için bu uyarı çıkar.
+
+Gereksinim: Windows 10 (2004) veya Windows 11, 64 bit. .NET kurmanız gerekmez.
+
+--------------------------------------------------------------------
+English: extract the zip, double-click Kur.cmd to install for the current user
+(no admin rights needed), or just run TrashPanda.exe without installing.
+Language can be switched to English in Settings.
