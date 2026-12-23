@@ -1,5 +1,6 @@
 ﻿using TrashPanda.Core.Localization;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace TrashPanda.Core.Advice;
 
@@ -7,6 +8,25 @@ namespace TrashPanda.Core.Advice;
 public static class Compressor
 {
     public sealed record Result(bool Success, long FreedBytes, string Message);
+
+    [DllImport("wofutil.dll", CharSet = CharSet.Unicode)]
+    private static extern int WofIsExternalFile(string path, [MarshalAs(UnmanagedType.Bool)] out bool isExternal,
+        IntPtr provider, IntPtr info, IntPtr infoLength);
+
+    /// <summary>Klasör daha önce sıkıştırılmış mı? Birkaç büyük dosyaya bakmak yeter.</summary>
+    public static bool IsCompressed(string folder)
+    {
+        try
+        {
+            return new DirectoryInfo(folder)
+                .EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                .Take(3000)
+                .Where(f => f.Length >= 1 << 20)
+                .Take(40)
+                .Any(f => WofIsExternalFile(f.FullName, out var external, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 0 && external);
+        }
+        catch { return false; }
+    }
 
     public static async Task<Result> CompressAsync(string folder, IProgress<string>? progress, CancellationToken ct)
     {

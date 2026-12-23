@@ -75,7 +75,7 @@ public sealed partial class DuplicatesViewModel : ObservableObject
             if (_progress is not { } p) return;
             ProgressText = p.Candidates > 0
                 ? Loc.F("{0}: {1} aday dosya · {2} okundu", p.Stage, SizeFormatter.Count(p.Candidates), SizeFormatter.Format(p.HashedBytes))
-                : $"{p.Stage}: {SizeFormatter.Count(p.FilesSeen)} dosya";
+                : $"{p.Stage}: {Loc.F("{0} dosya", SizeFormatter.Count(p.FilesSeen))}";
             CurrentPath = p.CurrentPath;
         };
     }
@@ -220,11 +220,18 @@ public sealed partial class DuplicatesViewModel : ObservableObject
 
         IsBusy = true;
         long freed = 0;
-        int failed = 0;
+        int failed = 0, changed = 0;
         try
         {
             foreach (var f in selected)
             {
+                // Aramadan sonra dosya değişmiş ya da kalacak kopya kaybolmuş olabilir: o zaman bu bir kopya değildir.
+                var kept = f.Group.Files.Where(x => !x.IsSelected).Select(x => x.File).ToList();
+                if (!await Task.Run(() => DuplicateFinder.IsUnchanged(f.File) && kept.Any(DuplicateFinder.IsUnchanged)))
+                {
+                    changed++;
+                    continue;
+                }
                 var path = f.FullPath;
                 var size = f.Group.Size;
                 var r = await Task.Run(() => Cleaner.DeletePath(path, size, false, mode, "Kopya dosyalar"));
@@ -250,6 +257,7 @@ public sealed partial class DuplicatesViewModel : ObservableObject
         }
 
         SummaryText = (mode == DeleteMode.Quarantine ? Loc.F("{0} kopya karantinaya alındı.", SizeFormatter.Format(freed)) : Loc.F("{0} kopya silindi.", SizeFormatter.Format(freed))) +
-                      (failed > 0 ? Loc.F(" {0} dosya silinemedi (kullanımda olabilir).", failed) : "");
+                      (failed > 0 ? Loc.F(" {0} dosya silinemedi (kullanımda olabilir).", failed) : "") +
+                      (changed > 0 ? Loc.F(" {0} dosya, kendisi ya da kalan kopyası değiştiği için silinmedi; yeniden arayın.", changed) : "");
     }
 }

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TrashPanda.App.Services;
 using TrashPanda.Core.Logging;
+using TrashPanda.Core.Quarantine;
 using TrashPanda.Core.Settings;
 using TrashPanda.Core.Util;
 
@@ -71,7 +72,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         Save();
     }
 
-    partial void OnQuarantineDaysChanged(double value) { if (!_loading) { Model.QuarantineDays = (int)Math.Round(value); Save(); } }
+    partial void OnQuarantineDaysChanged(double value) { if (!_loading) { Model.QuarantineDays = (int)Math.Round(value); Save(); WarnAboutExpiring(); } }
+    /// <summary>Süre kısaltılınca eski öğeler sonraki açılışta silinir; önceden haber ver.</summary>
+    private void WarnAboutExpiring()
+    {
+        var cutoff = DateTime.Now.AddDays(-Model.QuarantineDays);
+        var expiring = QuarantineStore.GetAll().Count(e => e.AutoDeletes && e.QuarantinedAt < cutoff);
+        Status = expiring > 0 ? Loc.F("Bu süreye göre karantinadaki {0} öğe, uygulama bir sonraki açılışında kalıcı silinecek.", expiring) : "";
+    }
+
     partial void OnIncludeRemovableChanged(bool value) { if (!_loading) { Model.IncludeRemovable = value; Save(); DrivesChanged?.Invoke(this, EventArgs.Empty); } }
     partial void OnIncludeNetworkChanged(bool value) { if (!_loading) { Model.IncludeNetwork = value; Save(); DrivesChanged?.Invoke(this, EventArgs.Empty); } }
     partial void OnCloseToTrayChanged(bool value) { if (!_loading) { Model.CloseToTray = value; Save(); } }
@@ -166,9 +175,9 @@ public sealed partial class DeletionLogViewModel : ObservableObject
         var all = DeletionLog.ReadAll();
         Rows.Clear();
         foreach (var e in all.Take(2000)) Rows.Add(new DeletionRow(e));
-        TotalText = SizeFormatter.Format(all.Sum(e => e.Bytes));
+        TotalText = SizeFormatter.Format(DeletionLog.FreedBytes(all));
         var since = DateTime.Now.AddDays(-30);
-        MonthText = SizeFormatter.Format(all.Where(e => e.Time >= since).Sum(e => e.Bytes));
+        MonthText = SizeFormatter.Format(DeletionLog.FreedBytes(all.Where(e => e.Time >= since)));
         OnPropertyChanged(nameof(HasRows));
     }
 

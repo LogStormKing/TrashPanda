@@ -138,11 +138,16 @@ public partial class JunkViewModel : ObservableObject
             _ => Loc.T("Dosyalar KALICI olarak silinecek. Bu işlem geri alınamaz."),
         };
 
+        // Kutu her yöntemde boşaltılır: "geri yüklenebilir" sözü onun için geçerli değildir.
+        var emptiesBin = selected.Any(c => c.Category.Kind == JunkKind.RecycleBin);
+        if (emptiesBin && mode != DeleteMode.Permanent)
+            modeText += "\n\n⚠ " + Loc.T("Geri Dönüşüm Kutusu ise kalıcı olarak boşaltılır; içindekiler geri getirilemez.");
+
         var ok = await Dialogs.ConfirmAsync(
             Loc.T("Temizliği onayla"),
             Loc.F("Toplam {0} temizlenecek:\n\n{1}\n\n{2}", SizeFormatter.Format(SelectedBytes), names, modeText),
             MainViewModel.ModeButtonText(mode),
-            danger: mode == DeleteMode.Permanent);
+            danger: emptiesBin || mode == DeleteMode.Permanent);
         if (!ok) return;
 
         IsBusy = true;
@@ -170,7 +175,7 @@ public partial class JunkViewModel : ObservableObject
             BusyText = Loc.T("Yeniden hesaplanıyor…");
             var fresh = await Task.Run(() => JunkScanner.MeasureAll(JunkCatalog.All, CancellationToken.None));
             Load(fresh);
-            Cleaned?.Invoke(this, mode == DeleteMode.Quarantine ? EventArgs.Empty : EventArgs.Empty);
+            Cleaned?.Invoke(this, EventArgs.Empty);
             if (mode == DeleteMode.Quarantine) QuarantineChanged?.Invoke(this, EventArgs.Empty);
 
             IsBusy = false;

@@ -126,11 +126,8 @@ public partial class MainViewModel
             var last = snaps[0].Snapshot;
             var method = last.Drives.Select(d => d.Method).FirstOrDefault(m => m.Length > 0) ?? "";
             HomeSubtitle = Loc.F("Son tarama {0}", Ago(last.TakenAt)) + (method.Length > 0 ? $" · {Loc.T(method)}" : "");
-            var baseline = snaps.Skip(1).FirstOrDefault(s => s.TakenAt <= last.TakenAt.AddDays(-7)) ?? (snaps.Count > 1 ? snaps[^1] : null);
-            if (baseline is not null)
+            if (Core.History.ScanHistory.RecentChange(snaps.Select(s => s.Snapshot).ToList()) is var (delta, baseline))
             {
-                long Used(Core.History.ScanSnapshot s) => s.Drives.Sum(d => d.UsedSpace);
-                long delta = Used(last) - Used(baseline.Snapshot);
                 HomeChange = (delta >= 0 ? "+" : "−") + SizeFormatter.Format(Math.Abs(delta));
                 var days = Math.Max(1, (int)Math.Round((last.TakenAt - baseline.TakenAt).TotalDays));
                 HomeChangeSub = (last.TakenAt - baseline.TakenAt).TotalHours < 24 ? Loc.T("bugün içinde") : Loc.F("son {0} günde", days);

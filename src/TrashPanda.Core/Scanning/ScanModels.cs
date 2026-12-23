@@ -1,5 +1,4 @@
-﻿using TrashPanda.Core.Localization;
-using TrashPanda.Core.Drives;
+﻿using TrashPanda.Core.Drives;
 
 namespace TrashPanda.Core.Scanning;
 
@@ -44,6 +43,21 @@ public sealed class DirNode
     public bool AccessDenied { get; internal set; }
 
     public string FullPath => Parent is null ? Name : Path.Join(Parent.FullPath, Name);
+
+    /// <summary>Bu klasörün altındaki (ya da kendisi olan) klasörü tam yoluyla bulur.</summary>
+    public DirNode? Find(string fullPath)
+    {
+        var self = Path.TrimEndingDirectorySeparator(FullPath).TrimEnd('\\');
+        // Sınır kontrolü: "D:\Oyun" araması "D:\Oyunlar" ile karışmasın.
+        if (!(fullPath + '\\').StartsWith(self + '\\', StringComparison.OrdinalIgnoreCase)) return null;
+        DirNode? node = this;
+        foreach (var part in fullPath[Math.Min(self.Length, fullPath.Length)..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            node = node.Children.FirstOrDefault(c => c.Name.Equals(part, StringComparison.OrdinalIgnoreCase));
+            if (node is null) return null;
+        }
+        return node;
+    }
 
     /// <summary>Silme sonrası boyutu bu düğümden köke kadar günceller.</summary>
     public void SubtractFromAncestors(long bytes, long files)
@@ -100,8 +114,8 @@ public sealed class ScanResult
     public required TimeSpan Duration { get; init; }
     public long InaccessibleFolders { get; init; }
 
-    /// <summary>"MFT (hızlı)" ya da "Klasör taraması".</summary>
-    public string Method { get; init; } = Loc.T("Klasör taraması");
+    /// <summary>"MFT (hızlı)" ya da "Klasör taraması". Kayda Türkçe yazılır, ekranda Loc.T ile çevrilir.</summary>
+    public string Method { get; init; } = "Klasör taraması";
 }
 
 /// <summary>Tarama sırasında arayüzün okuduğu canlı sayaçlar.</summary>

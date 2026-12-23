@@ -66,6 +66,24 @@ public class CleanSafetyTests
         Assert.True(File.Exists(file));
     }
 
+    [Theory]
+    [InlineData(DeleteMode.Permanent)]
+    [InlineData(DeleteMode.Quarantine)]
+    public void Protected_path_is_refused_even_without_the_ui(DeleteMode mode)
+    {
+        using var t = new TempDir();
+        var original = DeletionLog.FilePath;
+        DeletionLog.FilePath = Path.Combine(t.Path, "log.jsonl");
+        try
+        {
+            var file = t.File(@"TrashPanda.Karantina\0123456789ab\a.txt", 10);
+            var r = Cleaner.DeletePath(file, 10, isDirectory: false, mode, "Test");
+            Assert.True(File.Exists(file));
+            Assert.Equal((0, 1), (r.DeletedItems, r.FailedItems));
+        }
+        finally { DeletionLog.FilePath = original; }
+    }
+
     [Fact]
     public void Duplicate_finder_skips_excluded_folders()
     {

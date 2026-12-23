@@ -14,12 +14,15 @@ public partial class MainWindow : FluentWindow
     {
         InitializeComponent();
         DataContext = _vm = new MainViewModel();
-        _vm.Tray = new Services.TrayService(this, () => _vm.ScanCommand.Execute(null));
+        _vm.Tray = new Services.TrayService(this, () => { if (_vm.ScanCommand.CanExecute(null)) _vm.ScanCommand.Execute(null); });
         var s = _vm.Settings.Model;
         _vm.Tray.Apply(s.CloseToTray, s.WatchFreeSpace, s.WatchFreePercent);
         Closed += (_, _) => _vm.Tray.Dispose();
         Loaded += (_, _) => _vm.Tray.CheckFreeSpace();
     }
+
+    /// <summary>Tepsideyse ya da küçültülmüşse geri getirir ve öne alır.</summary>
+    public void BringToFront() => _vm.Tray?.Restore();
 
     /// <summary>Dosya Gezgini menüsünden gelen klasörü tarar.</summary>
     public Task AnalyzeAsync(string path) => _vm.AnalyzeAsync(path);

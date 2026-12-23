@@ -18,11 +18,16 @@ public sealed class DeletionEntry
     public long Items { get; set; }
     public long Bytes { get; set; }
     public long Failed { get; set; }
+
+    /// <summary>Karantinadan kalıcı silme: öğe karantinaya alınırken zaten sayılmıştı.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsQuarantinePurge => Source == DeletionLog.QuarantinePurgeSource;
 }
 
 /// <summary>Silinenleri %LOCALAPPDATA%\TrashPanda\silme-gunlugu.jsonl dosyasına satır satır yazar.</summary>
 public static class DeletionLog
 {
+    public const string QuarantinePurgeSource = "Karantinadan silme";
+
     private static readonly Lock Gate = new();
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -66,6 +71,9 @@ public static class DeletionLog
         list.Reverse();
         return list;
     }
+
+    /// <summary>Silinenlerin toplamı; karantinadan geçen öğeler iki kez sayılmaz.</summary>
+    public static long FreedBytes(IEnumerable<DeletionEntry> entries) => entries.Where(e => !e.IsQuarantinePurge).Sum(e => e.Bytes);
 
     public static void Clear()
     {

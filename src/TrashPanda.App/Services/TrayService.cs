@@ -75,7 +75,7 @@ public sealed class TrayService : IDisposable
         _icon = null;
     }
 
-    private void Restore()
+    public void Restore()
     {
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;

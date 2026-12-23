@@ -1,5 +1,6 @@
 ﻿using System.Text.Json.Serialization;
 using TrashPanda.Core.Drives;
+using TrashPanda.Core.Logging;
 
 namespace TrashPanda.Core.Quarantine;
 
@@ -83,19 +84,22 @@ public static class QuarantineStore
             {
                 _loaded = true;
                 VaultFor(ProfileRoot);
-                foreach (var d in DriveInfo.GetDrives())
-                {
-                    try
-                    {
-                        if (d.DriveType is not (DriveType.Fixed or DriveType.Removable) || !d.IsReady) continue;
-                        var root = Path.Join(d.RootDirectory.FullName, DriveFolderName);
-                        if (Directory.Exists(root)) VaultFor(root);
-                    }
-                    catch { }
-                }
+                foreach (var root in DriveRoots()) VaultFor(root);
             }
             return [.. Vaults.Values];
         }
+    }
+
+    /// <summary>Sürücülerdeki mevcut karantina klasörleri. Erişilemeyen ağ sürücüsü uzun süre bekletebilir; birkaç saniye sonra vazgeçilir.</summary>
+    private static List<string> DriveRoots()
+    {
+        var probes = DriveInfo.GetDrives()
+            .Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Network)
+            .Select(d => Path.Join(d.Name, DriveFolderName))
+            .Select(root => Task.Run(() => Directory.Exists(root) ? root : null))
+            .ToArray();
+        Task.WhenAll(probes).Wait(TimeSpan.FromSeconds(5));
+        return probes.Where(p => p.IsCompletedSuccessfully).Select(p => p.Result).OfType<string>().ToList();
     }
 
     public static IReadOnlyList<QuarantineEntry> GetAll() =>
@@ -112,8 +116,24 @@ public static class QuarantineStore
     /// <summary>Öğeyi eski yerine geri taşır. Hata varsa açıklamasını döndürür.</summary>
     public static string? Restore(QuarantineEntry entry) => Owner(entry).Restore(entry);
 
-    /// <summary>Öğeyi karantinadan kalıcı olarak siler.</summary>
-    public static bool Purge(QuarantineEntry entry) => Owner(entry).Purge(entry);
+    /// <summary>Öğeleri karantinadan kalıcı olarak siler ve günlüğe yazar.</summary>
+    public static (long Freed, int Failed) Purge(IReadOnlyList<QuarantineEntry> entries)
+    {
+        var purged = entries.Where(e => Owner(e).Purge(e)).ToList();
+        LogPurged(purged, entries.Count - purged.Count);
+        return (purged.Sum(e => e.Size), entries.Count - purged.Count);
+    }
+
+    /// <summary>Çok öğe tek satırda özetlenir; tek öğenin yolu da yazılır.</summary>
+    internal static void LogPurged(IReadOnlyList<QuarantineEntry> purged, int failed) => DeletionLog.Add(new DeletionEntry
+    {
+        Source = DeletionLog.QuarantinePurgeSource,
+        Mode = "Kalıcı",
+        Path = purged is [var only] ? (only.IsOrphan ? only.StoredPath : only.OriginalPath) : "",
+        Items = purged.Count,
+        Bytes = purged.Sum(e => e.Size),
+        Failed = failed,
+    });
 
     private static QuarantineVault Owner(QuarantineEntry entry) =>
         AllVaults().FirstOrDefault(v => v.GetAll().Contains(entry)) ?? VaultForProfile();
@@ -124,5 +144,11 @@ public static class QuarantineStore
     }
 
     /// <summary>Saklama süresi dolan öğeleri kalıcı olarak siler. Silinen boyutu döndürür.</summary>
-    public static long PurgeExpired() => AllVaults().Sum(v => v.PurgeExpired(DateTime.Now.AddDays(-RetentionDays)));
+    public static long PurgeExpired()
+    {
+        var purged = new List<QuarantineEntry>();
+        var freed = AllVaults().Sum(v => v.PurgeExpired(DateTime.Now.AddDays(-RetentionDays), purged.Add));
+        LogPurged(purged, failed: 0);
+        return freed;
+    }
 }

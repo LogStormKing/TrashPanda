@@ -47,8 +47,7 @@ public static class ScheduledScan
 
     public static void Save(ScheduleSettings s)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        AtomicFile.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     }
 
     /// <summary>Görevi oluşturur ya da günceller. Hata varsa açıklamasını döndürür.</summary>
@@ -116,8 +115,11 @@ public static class ScheduledScan
                 catch (OperationCanceledException) { throw; }
                 catch { }
             }
-            return scanner.Scan(d, new ScanProgress(), ct);
-        }).ToList();
+            // Bir sürücü okunamazsa (ör. tarama sırasında çıkarıldı) diğerlerinin sonucu kaybolmasın.
+            try { return scanner.Scan(d, new ScanProgress(), ct); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        }).OfType<ScanResult>().ToList();
+        if (results.Count == 0) throw new IOException(Loc.T("Hiçbir sürücü taranamadı."));
 
         long junk = JunkScanner.MeasureAll(JunkCatalog.All, ct).Sum(m => m.TotalBytes);
         var previous = ScanHistory.LoadAll().FirstOrDefault();
@@ -140,7 +142,7 @@ public static class ScheduledScan
             {
                 if (c.UsedDelta >= 10L * 1024 * 1024 * 1024)
                 {
-                    var top = c.Grown.FirstOrDefault();
+                    var top = c.MethodsDiffer ? null : c.Grown.FirstOrDefault();
                     alerts.Add(Loc.F("{0} son taramadan beri {1} doldu", c.Name, SizeFormatter.Format(c.UsedDelta)) +
                                (top is null ? "." : Loc.F("; en çok büyüyen: {0} (+{1}).", Path.GetFileName(top.Path.TrimEnd('\\')), SizeFormatter.Format(top.Delta))));
                 }

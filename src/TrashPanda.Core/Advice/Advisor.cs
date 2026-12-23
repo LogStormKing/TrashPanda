@@ -76,19 +76,6 @@ public static class Advisor
 
     // ------------------------------------------------------------------ Yardımcılar
 
-    private static DirNode? Find(DirNode root, string fullPath)
-    {
-        var rootPath = root.FullPath;
-        if (!fullPath.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase)) return null;
-        var node = root;
-        foreach (var part in fullPath[rootPath.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
-        {
-            node = node.Children.FirstOrDefault(c => c.Name.Equals(part, StringComparison.OrdinalIgnoreCase));
-            if (node is null) return null;
-        }
-        return node;
-    }
-
     private static IEnumerable<DirNode> FindByName(DirNode root, string name, int maxDepth)
     {
         var stack = new Stack<(DirNode, int)>();
@@ -136,7 +123,7 @@ public static class Advisor
                     Path = g.FullPath,
                 });
             }
-            else
+            else if (!Compressor.IsCompressed(g.FullPath))
             {
                 list.Add(new Suggestion
                 {
@@ -168,7 +155,7 @@ public static class Advisor
         };
         foreach (var (folder, name) in known)
         {
-            var node = Find(r.Root, Path.Join(profile, folder));
+            var node = r.Root.Find(Path.Join(profile, folder));
             if (node is null || node.Size < 10 * GB) continue;
             list.Add(new Suggestion
             {
@@ -184,13 +171,32 @@ public static class Advisor
 
     // ------------------------------------------------------------------ Geliştirici / yapay zeka araçları
 
-    private static void AddToolDataSuggestions(List<Suggestion> list, ScanResult r, string? moveTo)
+    internal static void AddToolDataSuggestions(List<Suggestion> list, ScanResult r, string? moveTo)
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var target = moveTo ?? "D:";
 
-        var ollama = Find(r.Root, Path.Join(profile, ".ollama", "models"));
+        // Taşınacak uygun bir sürücü yoksa taşıma önerilmez.
+        if (moveTo is not null) AddToolMoveSuggestions(list, r, profile, local, moveTo);
+
+        var docker = r.Root.Find(Path.Join(local, "Docker", "wsl"));
+        if (docker is { Size: >= 10 * GB })
+            list.Add(new Suggestion
+            {
+                Kind = SuggestionKind.Setting,
+                Title = Loc.T("Docker diskini küçültün"),
+                Description = Loc.F("Docker Desktop'ın sanal diski {0}. \"docker system prune -a\" kullanılmayan imajları siler; ", Fmt(docker.Size)) +
+                              Loc.T("Docker Desktop > Settings > Resources > Disk image location ile başka sürücüye taşıyabilirsiniz."),
+                EstimatedBytes = docker.Size / 3,
+                EstimateIsRough = true,
+                Path = docker.FullPath,
+                Command = Loc.T("docker system prune -a"),
+            });
+    }
+
+    private static void AddToolMoveSuggestions(List<Suggestion> list, ScanResult r, string profile, string local, string target)
+    {
+        var ollama = r.Root.Find(Path.Join(profile, ".ollama", "models"));
         if (ollama is { Size: >= 5 * GB })
             list.Add(new Suggestion
             {
@@ -203,7 +209,7 @@ public static class Advisor
                 Command = $"setx OLLAMA_MODELS \"{target}\\ollama\\models\"",
             });
 
-        var hf = Find(r.Root, Path.Join(profile, ".cache", "huggingface"));
+        var hf = r.Root.Find(Path.Join(profile, ".cache", "huggingface"));
         if (hf is { Size: >= 5 * GB })
             list.Add(new Suggestion
             {
@@ -216,7 +222,7 @@ public static class Advisor
                 Command = $"setx HF_HOME \"{target}\\huggingface\"",
             });
 
-        var avd = Find(r.Root, Path.Join(profile, ".android", "avd"));
+        var avd = r.Root.Find(Path.Join(profile, ".android", "avd"));
         if (avd is { Size: >= 5 * GB })
             list.Add(new Suggestion
             {
@@ -230,7 +236,7 @@ public static class Advisor
             });
 
         // WSL sanal diskleri
-        var wsl = Find(r.Root, Path.Join(local, "wsl"));
+        var wsl = r.Root.Find(Path.Join(local, "wsl"));
         if (wsl is not null)
         {
             foreach (var dist in wsl.Children.Where(c => c.Size >= 10 * GB))
@@ -248,20 +254,6 @@ public static class Advisor
                 });
             }
         }
-
-        var docker = Find(r.Root, Path.Join(local, "Docker", "wsl"));
-        if (docker is { Size: >= 10 * GB })
-            list.Add(new Suggestion
-            {
-                Kind = SuggestionKind.Setting,
-                Title = Loc.T("Docker diskini küçültün"),
-                Description = Loc.F("Docker Desktop'ın sanal diski {0}. \"docker system prune -a\" kullanılmayan imajları siler; ", Fmt(docker.Size)) +
-                              Loc.T("Docker Desktop > Settings > Resources > Disk image location ile başka sürücüye taşıyabilirsiniz."),
-                EstimatedBytes = docker.Size / 3,
-                EstimateIsRough = true,
-                Path = docker.FullPath,
-                Command = Loc.T("docker system prune -a"),
-            });
     }
 
     private static string? WslDistroName(string guidFolder)
@@ -314,7 +306,7 @@ public static class Advisor
                 NeedsAdmin = true,
             });
 
-        var winsxs = Find(r.Root, Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "WinSxS"));
+        var winsxs = r.Root.Find(Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "WinSxS"));
         if (winsxs is { Size: >= 12 * GB })
             list.Add(new Suggestion
             {

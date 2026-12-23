@@ -62,6 +62,11 @@ if ($Uninstall) {
     Start-Process cmd.exe -ArgumentList "/c timeout /t 2 /nobreak >nul & rmdir /s /q `"$installDir`"" -WindowStyle Hidden
     Write-Host "TrashPanda kaldırıldı."
     if (-not $RemoveData) { Write-Host "Tarama geçmişi, karantina ve ayarlar duruyor: $env:LOCALAPPDATA\TrashPanda" }
+    # Diğer sürücülerdeki karantinalara dokunulmaz: içinde geri istenecek dosyalar olabilir.
+    foreach ($drive in [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -in "Fixed", "Removable" }) {
+        $folder = Join-Path $drive.Name "TrashPanda.Karantina"
+        if ([IO.Directory]::Exists($folder)) { Write-Host "Karantina klasörü duruyor, isterseniz elle silebilirsiniz: $folder" }
+    }
     return
 }
 

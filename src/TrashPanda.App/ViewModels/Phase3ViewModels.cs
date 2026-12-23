@@ -245,13 +245,14 @@ public sealed partial class HistoryViewModel : ObservableObject
 
         foreach (var c in ScanHistory.Compare(older, newer, top: 15))
         {
-            string ChangeNote(FolderChange f) => f.IsNew ? "yeni" : f.IsGone ? Loc.T("silinmiş") : $"{SizeFormatter.Format(f.OldSize)} → {SizeFormatter.Format(f.NewSize)}";
+            string ChangeNote(FolderChange f) => f.IsNew ? Loc.T("yeni") : f.IsGone ? Loc.T("silinmiş") : $"{SizeFormatter.Format(f.OldSize)} → {SizeFormatter.Format(f.NewSize)}";
             Comparison.Add(new DriveComparisonRow
             {
                 Name = c.Name,
                 Grew = c.UsedDelta > 0,
-                Summary = c.UsedDelta == 0 ? Loc.T("Değişiklik yok")
-                    : $"{(c.UsedDelta > 0 ? "+" : "−")}{SizeFormatter.Format(Math.Abs(c.UsedDelta))} ({SizeFormatter.Format(c.OldUsed)} → {SizeFormatter.Format(c.NewUsed)})",
+                Summary = (c.UsedDelta == 0 ? Loc.T("Değişiklik yok")
+                    : $"{(c.UsedDelta > 0 ? "+" : "−")}{SizeFormatter.Format(Math.Abs(c.UsedDelta))} ({SizeFormatter.Format(c.OldUsed)} → {SizeFormatter.Format(c.NewUsed)})")
+                    + (c.MethodsDiffer ? Loc.T(" · Taramalar farklı yöntemle yapılmış; klasör farkları yanıltıcı olabilir.") : ""),
                 Grown = c.Grown.Select(f => new ChangeRow { Path = f.Path, Delta = f.Delta, Note = ChangeNote(f) }).ToList(),
                 Shrunk = c.Shrunk.Select(f => new ChangeRow { Path = f.Path, Delta = f.Delta, Note = ChangeNote(f) }).ToList(),
                 TypesText = string.Join(" · ", c.TypeChanges.Take(6).Select(t =>

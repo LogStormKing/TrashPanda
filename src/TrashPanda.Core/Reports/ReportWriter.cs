@@ -48,6 +48,7 @@ public static class ReportWriter
             code{background:#f1efea;padding:1px 5px;border-radius:4px;font-size:12px}
             </style></head><body><main>
             """);
+        if (Loc.IsEnglish) sb.Replace("lang=\"tr\"", "lang=\"en\"").Replace("<title>TrashPanda disk raporu", "<title>TrashPanda disk report");
         sb.Append(Loc.F("<h1>TrashPanda disk raporu</h1><p class=\"muted\">{0:dd.MM.yyyy HH:mm} · {1}</p>", data.CreatedAt, E(Environment.MachineName)));
 
         // Sürücüler
@@ -58,7 +59,7 @@ public static class ReportWriter
             sb.Append(Loc.F("<div class=\"card\"><b>{0}</b> <span class=\"muted\">{1}</span>", E(d.DisplayName), E(d.Format)))
               .Append(Loc.F("<div class=\"bar\"><i style=\"width:{0}%\"></i></div>", (d.UsedRatio * 100).ToString("0.#", CultureInfo.InvariantCulture)))
               .Append(Loc.F("{0} / {1} dolu · {2} boş<br>", F(d.UsedSpace), F(d.TotalSize), F(d.FreeSpace)))
-              .Append(Loc.F("<span class=\"muted\">{0} dosya · {1} · {2:0.0} sn</span></div>", SizeFormatter.Count(r.Root.FileCount), E(r.Method), r.Duration.TotalSeconds));
+              .Append(Loc.F("<span class=\"muted\">{0} dosya · {1} · {2:0.0} sn</span></div>", SizeFormatter.Count(r.Root.FileCount), E(Loc.T(r.Method)), r.Duration.TotalSeconds));
         }
         sb.Append("</div>");
 

@@ -54,6 +54,9 @@ public sealed class DriveComparison
     public long OldUsed { get; init; }
     public long NewUsed { get; init; }
     public long UsedDelta => NewUsed - OldUsed;
+
+    /// <summary>Biri MFT, diğeri klasör taraması: klasör boyutları tam karşılaştırılamaz.</summary>
+    public bool MethodsDiffer { get; init; }
     public List<FolderChange> Grown { get; } = [];
     public List<FolderChange> Shrunk { get; } = [];
     public List<(string Type, long Delta)> TypeChanges { get; } = [];
@@ -151,6 +154,27 @@ public static class ScanHistory
         if (snap.FilePath is { } p && File.Exists(p)) File.Delete(p);
     }
 
+    private static bool MethodsDiffer(DriveSnapshot a, DriveSnapshot b) =>
+        a.Method.Length > 0 && b.Method.Length > 0 && a.Method.StartsWith("MFT") != b.Method.StartsWith("MFT");
+
+    /// <summary>
+    /// En yeni taramadaki kullanımın, en az bir hafta önceki (yoksa en eski) taramaya göre değişimi.
+    /// Yalnızca iki taramada da bulunan sürücüler sayılır; ortak sürücü yoksa null.
+    /// </summary>
+    /// <param name="snapshots">En yeniden en eskiye.</param>
+    public static (long Delta, ScanSnapshot Baseline)? RecentChange(IReadOnlyList<ScanSnapshot> snapshots)
+    {
+        if (snapshots.Count < 2) return null;
+        var last = snapshots[0];
+        List<(DriveSnapshot Old, DriveSnapshot New)> Common(ScanSnapshot s) => last.Drives
+            .Join(s.Drives, d => d.Root, d => d.Root, (n, o) => (o, n), StringComparer.OrdinalIgnoreCase).ToList();
+
+        var usable = snapshots.Skip(1).Where(s => Common(s).Count > 0).ToList();
+        if (usable.Count == 0) return null;
+        var baseline = usable.FirstOrDefault(s => s.TakenAt <= last.TakenAt.AddDays(-7)) ?? usable[^1];
+        return (Common(baseline).Sum(p => p.New.UsedSpace - p.Old.UsedSpace), baseline);
+    }
+
     /// <summary>İki tarama arasında her sürücüde ne büyüdü, ne küçüldü.</summary>
     public static List<DriveComparison> Compare(ScanSnapshot older, ScanSnapshot newer, int top = 25)
     {
@@ -160,7 +184,7 @@ public static class ScanHistory
             var od = older.Drives.FirstOrDefault(d => string.Equals(d.Root, nd.Root, StringComparison.OrdinalIgnoreCase));
             if (od is null) continue;
 
-            var cmp = new DriveComparison { Root = nd.Root, Name = nd.Name, OldUsed = od.UsedSpace, NewUsed = nd.UsedSpace };
+            var cmp = new DriveComparison { Root = nd.Root, Name = nd.Name, OldUsed = od.UsedSpace, NewUsed = nd.UsedSpace, MethodsDiffer = MethodsDiffer(od, nd) };
 
             var changes = new List<FolderChange>();
             foreach (var path in od.Folders.Keys.Union(nd.Folders.Keys, StringComparer.OrdinalIgnoreCase))

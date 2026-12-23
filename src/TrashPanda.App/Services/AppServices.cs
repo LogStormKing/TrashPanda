@@ -79,7 +79,7 @@ public static class Shell
         {
             var exe = Environment.ProcessPath;
             if (exe is null) return false;
-            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas" });
+            Process.Start(new ProcessStartInfo(exe, SingleInstance.RestartArgument) { UseShellExecute = true, Verb = "runas" });
             Application.Current.Shutdown();
             return true;
         }

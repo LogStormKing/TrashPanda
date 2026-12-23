@@ -2,6 +2,7 @@
 using TrashPanda.Core.Logging;
 using TrashPanda.Core.Native;
 using TrashPanda.Core.Quarantine;
+using TrashPanda.Core.Safety;
 
 namespace TrashPanda.Core.Junk;
 
@@ -75,7 +76,16 @@ public static class Cleaner
         string source = "Elle silme", CancellationToken ct = default)
     {
         var result = new CleanResult();
-        Accumulate(result, path, knownSize, isDirectory, mode, source, ct);
+        // Arayüz zaten sorar; burada da bakılır ki yeni eklenen bir ekran korumayı atlayamasın.
+        if (SafetyGuard.GetProtectionReason(path) is null)
+        {
+            Accumulate(result, path, knownSize, isDirectory, mode, source, ct);
+        }
+        else
+        {
+            result.FailedItems++;
+            result.FailedPaths.Add(path);
+        }
         DeletionLog.Add(new DeletionEntry
         {
             Source = source, Mode = DeletionLog.ModeText(mode), Path = path,

@@ -49,7 +49,7 @@ public sealed partial class QuarantineViewModel : ObservableObject
     public bool HasItems => Items.Count > 0;
     public string RetentionText => Loc.F("Karantinaya alınan öğeler {0} gün saklanır, sonra otomatik olarak kalıcı silinir. ", QuarantineStore.RetentionDays) +
                                    Loc.T("Disk alanı karantina boşaltılınca açılır.") + " " +
-                                   Loc.T("USB disklerdeki ve kaydı bulunamayan öğeler otomatik silinmez.");
+                                   Loc.T("USB ve ağ sürücülerindeki ya da kaydı bulunamayan öğeler otomatik silinmez.");
 
     /// <summary>Karantinadan bir şey çıktı ya da silindi (disk alanı değişti).</summary>
     public event EventHandler? Changed;
@@ -132,11 +132,7 @@ public sealed partial class QuarantineViewModel : ObservableObject
         long freed = 0;
         try
         {
-            foreach (var i in items)
-            {
-                if (await Task.Run(() => QuarantineStore.Purge(i.Entry))) freed += i.Size;
-                else failed++;
-            }
+            (freed, failed) = await Task.Run(() => QuarantineStore.Purge(items.Select(i => i.Entry).ToList()));
         }
         finally
         {

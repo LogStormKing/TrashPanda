@@ -58,6 +58,16 @@ public class DuplicateFinderTests
     }
 
     [Fact]
+    public void One_file_reached_through_two_roots_is_not_a_duplicate()
+    {
+        using var t = new TempDir();
+        t.File(@"alt\a.bin", 1000);
+        Assert.Empty(DuplicateFinder.Find(
+            new DuplicateOptions { Roots = [t.Path, Path.Combine(t.Path, "alt")], MinSize = 1, ExcludeSystem = false },
+            new DuplicateProgress(), CancellationToken.None));
+    }
+
+    [Fact]
     public void Small_files_and_quarantine_are_skipped()
     {
         using var t = new TempDir();

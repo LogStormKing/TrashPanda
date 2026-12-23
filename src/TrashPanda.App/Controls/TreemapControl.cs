@@ -275,7 +275,7 @@ public sealed class TreemapControl : FrameworkElement
         menu.Items.Add(new MenuItem { Header = node.FullPath, IsEnabled = false });
         menu.Items.Add(new Separator());
         Add(Loc.T("Dosya Gezgini'nde göster"), TreemapAction.ShowInExplorer);
-        Add("Karantinaya al", TreemapAction.Quarantine);
+        Add(Loc.T("Karantinaya al"), TreemapAction.Quarantine);
         Add(Loc.T("Çöp Kutusu'na gönder"), TreemapAction.Recycle);
         Add(Loc.T("Kalıcı olarak sil…"), TreemapAction.DeletePermanent);
         menu.PlacementTarget = this;

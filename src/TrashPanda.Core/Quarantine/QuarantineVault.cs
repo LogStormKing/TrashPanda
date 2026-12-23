@@ -147,11 +147,15 @@ public sealed class QuarantineVault
     }
 
     /// <summary><paramref name="cutoff"/> tarihinden eski öğeleri siler. Silinen boyutu döndürür.</summary>
-    public long PurgeExpired(DateTime cutoff)
+    public long PurgeExpired(DateTime cutoff, Action<QuarantineEntry>? purged = null)
     {
         long freed = 0;
         foreach (var e in GetAll().Where(e => e.AutoDeletes && e.QuarantinedAt < cutoff))
-            if (Purge(e)) freed += e.Size;
+        {
+            if (!Purge(e)) continue;
+            freed += e.Size;
+            purged?.Invoke(e);
+        }
         return freed;
     }
 

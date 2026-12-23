@@ -114,7 +114,11 @@ public partial class MainViewModel
     /// <summary>Dosya Gezgini'nin "TrashPanda ile analiz et" menüsünden gelen yolu tarar.</summary>
     public async Task AnalyzeAsync(string path)
     {
-        try { path = Path.GetFullPath(path.Trim('"')); } catch { return; }
+        if (IsScanning)
+        {
+            StatusText = Loc.T("Süren tarama bitince tekrar deneyin.");
+            return;
+        }
         if (!Directory.Exists(path)) { StatusText = Loc.F("Klasör bulunamadı: {0}", path); return; }
 
         var root = Path.GetPathRoot(path) ?? path;

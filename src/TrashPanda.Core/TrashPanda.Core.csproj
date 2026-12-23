@@ -15,6 +15,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="TrashPanda.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Localization\en.json" LogicalName="TrashPanda.Core.Localization.en.json" />
   </ItemGroup>
 

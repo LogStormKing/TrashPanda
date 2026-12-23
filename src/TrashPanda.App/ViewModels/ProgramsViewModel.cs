@@ -61,7 +61,6 @@ public partial class EmptyFolderViewModel : ObservableObject
     {
         Folder = folder;
         NeedsAdmin = folder.RequiresAdmin && !isAdmin;
-        IsSelected = !NeedsAdmin;
     }
 
     public EmptyFolder Folder { get; }
@@ -248,7 +247,7 @@ public partial class ProgramsViewModel : ObservableObject
                 Loc.F("{0} boş klasör silinecek:\n\n{1}\n\n", selected.Count, preview) +
                 Loc.T("Bu klasörlerde hiç dosya yok; silmeden hemen önce tekrar kontrol edilir. ") +
                 Loc.T("İçine dosya girmiş bir klasör silinmez."),
-                "Sil", danger: true))
+                Loc.T("Sil"), danger: true))
             return;
 
         IsBusy = true;
@@ -332,7 +331,8 @@ public partial class ProgramsViewModel : ObservableObject
         if (!await Dialogs.ConfirmAsync(Loc.T("Programı kaldır"),
                 Loc.F("\"{0}\" programının kendi kaldırma aracı açılacak.\n\n", row.Name) +
                 Loc.T("Kaldırma işlemini açılan pencerede tamamlayın. Bittiğinde liste ve boş klasörler otomatik yenilenir; ") +
-                Loc.T("programdan geriye boş klasör kaldıysa aşağıdaki listede görünür."),
+                Loc.T("programdan geriye boş klasör kaldıysa aşağıdaki listede görünür.") +
+                (IsAdmin ? "\n\n⚠ " + Loc.T("TrashPanda yönetici olarak çalıştığı için kaldırma aracı da yönetici yetkisiyle açılır.") : ""),
                 Loc.T("Kaldırma aracını aç"), danger: true))
             return;
 

@@ -202,6 +202,17 @@ public static class DuplicateFinder
         catch { return null; }
     }
 
+    /// <summary>Dosya aramadan beri aynı mı? Kopya silinmeden önce hem silinecek hem kalacak dosya için bakılır.</summary>
+    public static bool IsUnchanged(DuplicateFile file)
+    {
+        try
+        {
+            var info = new FileInfo(file.Path);
+            return info.Exists && info.Length == file.Size && info.LastWriteTime == file.LastWriteTime;
+        }
+        catch { return false; }
+    }
+
     // ------------------------------------------------------------------ Sabit bağlantılar
 
     [StructLayout(LayoutKind.Sequential)]
@@ -227,7 +238,9 @@ public static class DuplicateFinder
                 using var h = File.OpenHandle(f.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 if (GetFileInformationByHandle(h, out var info))
                 {
-                    if (info.NumberOfLinks > 1 && !seen.Add((info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow)))
+                    // Bağlantı sayısına bakılmaz: tek bağlantılı dosyaya da iki yoldan ulaşılabilir (iç içe seçilen
+                    // klasörler, subst, ağ paylaşımı). Kimliği 0 dönen ağ sürücüleri ayırt edilemez.
+                    if ((info.FileIndexHigh | info.FileIndexLow) != 0 && !seen.Add((info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow)))
                         continue;
                 }
                 result.Add(f);

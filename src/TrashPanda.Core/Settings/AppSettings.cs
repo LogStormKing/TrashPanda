@@ -1,11 +1,14 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.Core.Settings;
 
 /// <summary>Kullanıcı ayarları: %LOCALAPPDATA%\TrashPanda\ayarlar.json</summary>
 public sealed class AppSettings
 {
+    public const int MaxQuarantineDays = 90;
+
     /// <summary>Taramada atlanan klasörler (tam yol).</summary>
     public List<string> ExcludedFolders { get; set; } = [];
 
@@ -27,8 +30,8 @@ public sealed class AppSettings
     public bool WatchFreeSpace { get; set; } = true;
     public int WatchFreePercent { get; set; } = 10;
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrashPanda");
-    public static string FilePath => Path.Combine(Folder, "ayarlar.json");
+    public static string FilePath { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrashPanda", "ayarlar.json");
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -36,26 +39,28 @@ public sealed class AppSettings
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <summary>
+    /// Dosya yoksa varsayılanlar. Dosya var ama okunamıyorsa seçilmiş karantina süresi bilinmiyordur: öğeler erken
+    /// silinmesin diye en uzun süre kullanılır ve bozuk dosyanın kopyası saklanır.
+    /// </summary>
     public static AppSettings Load()
     {
+        if (!File.Exists(FilePath)) return new AppSettings();
         try
         {
-            if (File.Exists(FilePath))
-                return Normalize(JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new());
+            if (JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) is { } s) return Normalize(s);
         }
-        catch { /* bozuk dosya: varsayılanlar */ }
-        return new AppSettings();
+        catch { }
+
+        try { File.Copy(FilePath, FilePath + ".bozuk", overwrite: true); } catch { }
+        return new AppSettings { QuarantineDays = MaxQuarantineDays };
     }
 
-    public void Save()
-    {
-        Directory.CreateDirectory(Folder);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(Normalize(this), Json));
-    }
+    public void Save() => AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(Normalize(this), Json));
 
     private static AppSettings Normalize(AppSettings s)
     {
-        s.QuarantineDays = Math.Clamp(s.QuarantineDays, 1, 90);
+        s.QuarantineDays = Math.Clamp(s.QuarantineDays, 1, MaxQuarantineDays);
         s.WatchFreePercent = Math.Clamp(s.WatchFreePercent, 1, 50);
         s.ExcludedFolders = s.ExcludedFolders
             .Where(p => !string.IsNullOrWhiteSpace(p))

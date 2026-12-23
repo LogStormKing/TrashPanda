@@ -149,6 +149,7 @@ public partial class MainViewModel : ObservableObject, IItemActions
 
         IsScanning = true;
         ClearResults();
+        RefreshDriveSpace(); // geçmişe açılıştaki değil, şu anki doluluk yazılsın
         foreach (var d in Drives)
         {
             d.Result = null;
@@ -364,7 +365,7 @@ public partial class MainViewModel : ObservableObject, IItemActions
 
     public static string ModeButtonText(DeleteMode mode) => mode switch
     {
-        DeleteMode.Quarantine => "Karantinaya al",
+        DeleteMode.Quarantine => Loc.T("Karantinaya al"),
         DeleteMode.RecycleBin => Loc.T("Çöp Kutusu'na gönder"),
         _ => Loc.T("Kalıcı olarak sil"),
     };
@@ -577,19 +578,7 @@ public partial class MainViewModel : ObservableObject, IItemActions
 
     private DirNode? FindDirNode(string path)
     {
-        var root = Drives.Select(d => d.Result?.Root)
-            .FirstOrDefault(r => r is not null && path.StartsWith(r.Name, StringComparison.OrdinalIgnoreCase));
-        if (root is null) return null;
-
-        var relative = path[root.Name.Length..].Trim('\\');
-        if (relative.Length == 0) return root;
-
-        var node = root;
-        foreach (var part in relative.Split('\\'))
-        {
-            node = node.Children.FirstOrDefault(c => string.Equals(c.Name, part, StringComparison.OrdinalIgnoreCase));
-            if (node is null) return null;
-        }
-        return node;
+        if (path.Length == 0) return null;
+        return Drives.Select(d => d.Result?.Root.Find(path)).FirstOrDefault(n => n is not null);
     }
 }

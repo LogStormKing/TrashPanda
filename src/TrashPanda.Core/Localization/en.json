@@ -819,5 +819,22 @@
  "'Karantina' sekmesinden geri yüklenebilir. Bu sürücüdeki öğeler otomatik silinmez.": "It can be restored from the 'Quarantine' page. Items on this drive are not deleted automatically.",
  "\n\n{0} öğe taramadan sonra değiştiği için silinmedi.": "\n\n{0} items were kept because they changed after the scan.",
  "Karantinadaki öğeler buradan silinemez. 'Karantina' sekmesinden geri yükleyin ya da kalıcı silin.": "Quarantined items cannot be deleted from here. Restore or permanently delete them on the 'Quarantine' page.",
- "Bu öğe başka bir kullanıcı hesabına ait.": "This item belongs to another user account."
+ "Bu öğe başka bir kullanıcı hesabına ait.": "This item belongs to another user account.",
+ "TrashPanda karantinası": "TrashPanda quarantine",
+ "Bu uygulamanın karantinaya aldığı dosyalar. Ayarlardaki süre dolunca otomatik silinir; USB ve ağ sürücülerindekiler silinmez.": "Files this app moved to quarantine. They are deleted automatically after the period set in Settings; items on USB and network drives are not.",
+ "Windows kurulum ve kurtarma klasörü": "Windows setup and recovery folder",
+ "Windows'un güncelleme, kurulum ya da kurtarma için oluşturduğu klasör.": "A folder Windows creates for updates, setup or recovery.",
+ "Elle silmeyin; gereksizse Windows Disk Temizleme kaldırır.": "Do not delete it by hand; Windows Disk Cleanup removes it when it is not needed.",
+ "Hiçbir sürücü taranamadı.": "No drive could be scanned.",
+ "TrashPanda zaten açık. Görev çubuğundan ya da sistem tepsisinden açabilirsiniz.": "TrashPanda is already running. Open it from the taskbar or the system tray.",
+ "TrashPanda ile analiz et": "Analyze with TrashPanda",
+ "Süren tarama bitince tekrar deneyin.": "Try again when the current scan has finished.",
+ "yeni": "new",
+ " · Taramalar farklı yöntemle yapılmış; klasör farkları yanıltıcı olabilir.": " · The scans used different methods, so folder differences may be misleading.",
+ "Geri Dönüşüm Kutusu ise kalıcı olarak boşaltılır; içindekiler geri getirilemez.": "The Recycle Bin, however, is emptied permanently; its contents cannot be restored.",
+ "TrashPanda yönetici olarak çalıştığı için kaldırma aracı da yönetici yetkisiyle açılır.": "Because TrashPanda is running as administrator, the uninstaller also starts with administrator rights.",
+ " {0} dosya, kendisi ya da kalan kopyası değiştiği için silinmedi; yeniden arayın.": " {0} files were kept because they or their remaining copy changed; search again.",
+ "USB ve ağ sürücülerindeki ya da kaydı bulunamayan öğeler otomatik silinmez.": "Items on USB and network drives, or without a record, are not deleted automatically.",
+ "Bu süreye göre karantinadaki {0} öğe, uygulama bir sonraki açılışında kalıcı silinecek.": "With this period, {0} quarantined items will be permanently deleted the next time the app starts.",
+ "Karantinadan silme": "Deleted from quarantine"
 }

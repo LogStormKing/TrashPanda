@@ -29,7 +29,7 @@ public static class ExplorerMenu
         foreach (var (root, ph) in Targets)
         {
             using var k = Registry.CurrentUser.CreateSubKey($@"{root}\{Key}");
-            k.SetValue("MUIVerb", "TrashPanda ile analiz et");
+            k.SetValue("MUIVerb", Loc.T("TrashPanda ile analiz et"));
             k.SetValue("Icon", $"\"{exe}\",0");
             using var c = k.CreateSubKey("command");
             c.SetValue(null, $"\"{exe}\" {Argument} \"{ph}\"");

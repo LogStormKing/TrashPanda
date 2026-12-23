@@ -2,7 +2,9 @@
 using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.WinUI.Notifications;
+using TrashPanda.App.Services;
 using TrashPanda.Core.Schedule;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.App;
 
@@ -13,6 +15,9 @@ public partial class App : Application
         DispatcherUnhandledException += OnUnhandledException;
         base.OnStartup(e);
 
+        var settings = TrashPanda.Core.Settings.AppSettings.Load();
+        Loc.Init(settings.Language);
+
         if (e.Args.Contains(ScheduledScan.Argument))
         {
             // Zamanlanmış görev: pencere açmadan tara, gerekirse bildirim göster, çık.
@@ -22,17 +27,30 @@ public partial class App : Application
             return;
         }
 
-        var settings = TrashPanda.Core.Settings.AppSettings.Load();
-        TrashPanda.Core.Localization.Loc.Init(settings.Language);
-        Services.AppTheme.Apply(settings.Theme);
+        // Dosya Gezgini: TrashPanda.exe --analyze "D:\Klasör"
+        int i = Array.IndexOf(e.Args, ExplorerMenu.Argument);
+        var analyze = i >= 0 && i + 1 < e.Args.Length ? PathArgument.Parse(e.Args[i + 1]) : null;
+
+        if (!SingleInstance.TryAcquire(waitForPrevious: e.Args.Contains(SingleInstance.RestartArgument)))
+        {
+            if (!SingleInstance.Notify(analyze))
+                System.Windows.MessageBox.Show(Loc.T("TrashPanda zaten açık. Görev çubuğundan ya da sistem tepsisinden açabilirsiniz."),
+                    "TrashPanda", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
+
+        AppTheme.Apply(settings.Theme);
 
         var window = new MainWindow();
         window.Show();
+        SingleInstance.Listen(path => Dispatcher.BeginInvoke(async () =>
+        {
+            window.BringToFront();
+            if (path is not null) await window.AnalyzeAsync(path);
+        }));
 
-        // Dosya Gezgini: TrashPanda.exe --analyze "D:\Klasör"
-        int i = Array.IndexOf(e.Args, Services.ExplorerMenu.Argument);
-        if (i >= 0 && i + 1 < e.Args.Length)
-            await window.AnalyzeAsync(e.Args[i + 1]);
+        if (analyze is not null) await window.AnalyzeAsync(analyze);
     }
 
     private static async Task RunBackgroundScanAsync()

@@ -30,6 +30,10 @@ public class HistoryAndKnowledgeTests
     [Theory]
     [InlineData(@"C:\hiberfil.sys", false, Verdict.Keep)]
     [InlineData(@"C:\Windows.old", true, Verdict.Caution)]
+    [InlineData(@"C:\$Recycle.Bin", true, Verdict.Deletable)]
+    [InlineData(@"C:\$MFT", false, Verdict.Keep)]
+    [InlineData(@"C:\$WinREAgent", true, Verdict.Keep)]
+    [InlineData(@"D:\TrashPanda.Karantina", true, Verdict.Keep)]
     public void Known_items(string path, bool isDir, Verdict verdict) =>
         Assert.Equal(verdict, KnownItems.Describe(path, isDir)?.Verdict);
 
