@@ -464,7 +464,9 @@ public partial class MainViewModel : ObservableObject, IItemActions
         var message = mode switch
         {
             DeleteMode.Quarantine => Loc.F("\"{0}\" {1} ({2}) karantinaya alınacak.\n\n{3}\n\n", name, kind, SizeFormatter.Format(item.Size), item.FullPath) +
-                                     Loc.F("{0} gün boyunca 'Karantina' sekmesinden geri yüklenebilir; sonra otomatik silinir.", QuarantineStore.RetentionDays),
+                                     (QuarantineStore.AutoDeletesFor(item.FullPath)
+                                         ? Loc.F("{0} gün boyunca 'Karantina' sekmesinden geri yüklenebilir; sonra otomatik silinir.", QuarantineStore.RetentionDays)
+                                         : Loc.T("'Karantina' sekmesinden geri yüklenebilir. Bu sürücüdeki öğeler otomatik silinmez.")),
             DeleteMode.RecycleBin => Loc.F("\"{0}\" {1} ({2}) Geri Dönüşüm Kutusu'na gönderilecek.\n\n{3}\n\nNot: Çöp Kutusu boşaltılana kadar disk alanı açılmaz.", name, kind, SizeFormatter.Format(item.Size), item.FullPath),
             _ => Loc.F("\"{0}\" {1} ({2}) KALICI olarak silinecek. Bu işlem geri alınamaz.\n\n{3}", name, kind, SizeFormatter.Format(item.Size), item.FullPath),
         };

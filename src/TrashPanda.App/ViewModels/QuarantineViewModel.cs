@@ -12,7 +12,7 @@ public sealed partial class QuarantineItemViewModel(QuarantineEntry entry, Quara
 {
     public QuarantineEntry Entry { get; } = entry;
     public string Name => Entry.Name;
-    public string OriginalPath => Entry.OriginalPath;
+    public string OriginalPath => Entry.IsOrphan ? Loc.T("Bilinmiyor (kaydı yok)") : Entry.OriginalPath;
     public long Size => Entry.Size;
     public bool IsDirectory => Entry.IsDirectory;
     public string Source => Entry.Source;
@@ -22,6 +22,7 @@ public sealed partial class QuarantineItemViewModel(QuarantineEntry entry, Quara
     {
         get
         {
+            if (!Entry.AutoDeletes) return Loc.T("Otomatik silinmez");
             var left = Entry.QuarantinedAt.AddDays(QuarantineStore.RetentionDays) - DateTime.Now;
             return left.TotalDays >= 1 ? Loc.F("{0} gün sonra silinecek", (int)left.TotalDays)
                 : left.TotalHours >= 1 ? Loc.F("{0} saat sonra silinecek", (int)left.TotalHours)
@@ -47,7 +48,8 @@ public sealed partial class QuarantineViewModel : ObservableObject
     public long TotalBytes => Items.Sum(i => i.Size);
     public bool HasItems => Items.Count > 0;
     public string RetentionText => Loc.F("Karantinaya alınan öğeler {0} gün saklanır, sonra otomatik olarak kalıcı silinir. ", QuarantineStore.RetentionDays) +
-                                   Loc.T("Disk alanı karantina boşaltılınca açılır.");
+                                   Loc.T("Disk alanı karantina boşaltılınca açılır.") + " " +
+                                   Loc.T("USB disklerdeki ve kaydı bulunamayan öğeler otomatik silinmez.");
 
     /// <summary>Karantinadan bir şey çıktı ya da silindi (disk alanı değişti).</summary>
     public event EventHandler? Changed;
@@ -99,9 +101,8 @@ public sealed partial class QuarantineViewModel : ObservableObject
             foreach (var i in items)
             {
                 var err = await Task.Run(() => QuarantineStore.Restore(i.Entry));
-                if (err is not null) errors.Add($"{i.OriginalPath}: {err}");
+                if (err is not null) errors.Add($"{i.Name}: {err}");
             }
-            await Task.Run(QuarantineStore.Flush);
         }
         finally
         {
@@ -136,7 +137,6 @@ public sealed partial class QuarantineViewModel : ObservableObject
                 if (await Task.Run(() => QuarantineStore.Purge(i.Entry))) freed += i.Size;
                 else failed++;
             }
-            await Task.Run(QuarantineStore.Flush);
         }
         finally
         {

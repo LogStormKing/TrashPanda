@@ -809,5 +809,12 @@
  "Dosya;{0};{1};{2};;{3:yyyy-MM-dd}": "File;{0};{1};{2};;{3:yyyy-MM-dd}",
  "Sıfırla": "Reset",
  "%{0}": "{0}%",
- "%{0:0.0}": "{0:0.0}%"
+ "%{0:0.0}": "{0:0.0}%",
+ "Eski konumu bilinmiyor. Dosya Gezgini'nden elle taşıyabilirsiniz: {0}": "The original location is unknown. You can move it manually in File Explorer: {0}",
+ "Karantina klasörü değiştirilmiş; güvenlik için işlem yapılmadı.": "The quarantine folder has been altered; nothing was done, for safety.",
+ "Bu klasör korunan bir klasörü içeriyor: {0}": "This folder contains a protected folder: {0}",
+ "Bilinmiyor (kaydı yok)": "Unknown (no record)",
+ "Otomatik silinmez": "Not deleted automatically",
+ "USB disklerdeki ve kaydı bulunamayan öğeler otomatik silinmez.": "Items on USB drives and items without a record are not deleted automatically.",
+ "'Karantina' sekmesinden geri yüklenebilir. Bu sürücüdeki öğeler otomatik silinmez.": "It can be restored from the 'Quarantine' page. Items on this drive are not deleted automatically."
 }

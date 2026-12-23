@@ -76,6 +76,11 @@ public static class SafetyGuard
                     : Loc.T("Windows klasöründeki dosyalar elle silinemez. Bunun yerine 'Çöp Dosyalar' sekmesindeki güvenli temizliği kullanın.");
         }
 
+        // Korunan bir klasörü içeren üst klasör de silinemez (ör. AppData, Masaüstü'nü içeren OneDrive).
+        var prefix = full + Path.DirectorySeparatorChar;
+        if (ProtectedExact.Concat(ProtectedTrees).FirstOrDefault(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) is { } inner)
+            return Loc.F("Bu klasör korunan bir klasörü içeriyor: {0}", inner);
+
         return null;
     }
 }

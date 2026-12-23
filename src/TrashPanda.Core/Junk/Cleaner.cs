@@ -62,7 +62,6 @@ public static class Cleaner
                 });
             }
         }
-        if (mode == DeleteMode.Quarantine) QuarantineStore.Flush();
         return result;
     }
 
@@ -72,7 +71,6 @@ public static class Cleaner
     {
         var result = new CleanResult();
         Accumulate(result, path, knownSize, isDirectory, mode, source, ct);
-        if (mode == DeleteMode.Quarantine) QuarantineStore.Flush();
         DeletionLog.Add(new DeletionEntry
         {
             Source = source, Mode = DeletionLog.ModeText(mode), Path = path,
@@ -86,7 +84,7 @@ public static class Cleaner
         try
         {
             if (mode == DeleteMode.Quarantine)
-                QuarantineStore.Move(path, size, isDir, source);
+                QuarantineStore.Move(path, size, source);
             else if (mode == DeleteMode.RecycleBin)
                 ShellNative.SendToRecycleBin(path);
             else if (isDir)
@@ -124,7 +122,7 @@ public static class Cleaner
         File.Delete(path);
     }
 
-    private static void DeleteDirectoryPermanent(string path)
+    internal static void DeleteDirectoryPermanent(string path)
     {
         // Directory.Delete junction/symlink'lerin hedefine girmez, yalnızca bağlantıyı siler.
         try

@@ -78,9 +78,9 @@ public static class JunkScanner
             }
             else if (Directory.Exists(path) && seen.Add(path))
             {
-                var (size, files, denied) = MeasureDirectory(path, ct);
+                var (size, files, denied, newest) = MeasureDirectory(path, ct);
                 m.HadAccessDenied |= denied;
-                m.Items.Add(new JunkItem(path, size, files, true));
+                if (newest < cutoff) m.Items.Add(new JunkItem(path, size, files, true));
             }
             return;
         }
@@ -127,8 +127,10 @@ public static class JunkScanner
                     m.Items.Add(new JunkItem(entry.Path, 0, 0, true));
                     continue;
                 }
-                var (size, files, denied) = MeasureDirectory(entry.Path, ct);
+                var (size, files, denied, newest) = MeasureDirectory(entry.Path, ct);
                 m.HadAccessDenied |= denied;
+                // Klasörün kendi tarihi derindeki değişiklikleri göstermez: içinde yeni bir şey varsa hâlâ kullanılıyordur.
+                if (newest >= cutoff) continue;
                 m.Items.Add(new JunkItem(entry.Path, size, files, true));
             }
             else
@@ -138,24 +140,26 @@ public static class JunkScanner
         }
     }
 
-    internal static (long Size, long Files, bool Denied) MeasureDirectory(string path, CancellationToken ct)
+    /// <summary>Klasörün boyutu, dosya sayısı ve içindeki (alt klasörler dahil) en son değişiklik (UTC).</summary>
+    internal static (long Size, long Files, bool Denied, DateTime Newest) MeasureDirectory(string path, CancellationToken ct)
     {
         long size = 0, files = 0;
+        var newest = DateTime.MinValue;
         try
         {
-            var e = new FileSystemEnumerable<long>(path, (ref FileSystemEntry x) => x.Length, Deep)
+            var e = new FileSystemEnumerable<(bool IsDir, long Len, DateTime Write)>(path,
+                (ref FileSystemEntry x) => (x.IsDirectory, x.Length, x.LastWriteTimeUtc.UtcDateTime), Deep);
+            foreach (var (isDir, len, write) in e)
             {
-                ShouldIncludePredicate = (ref FileSystemEntry x) => !x.IsDirectory,
-            };
-            foreach (var len in e)
-            {
+                if (write > newest) newest = write;
+                if (isDir) continue;
                 size += len;
                 if ((++files & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
             }
-            return (size, files, false);
+            return (size, files, false, newest);
         }
-        catch (UnauthorizedAccessException) { return (size, files, true); }
-        catch (IOException) { return (size, files, false); }
+        catch (UnauthorizedAccessException) { return (size, files, true, newest); }
+        catch (IOException) { return (size, files, false, newest); }
     }
 
     /// <summary>

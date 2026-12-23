@@ -71,14 +71,14 @@ Gereksinim: Windows 10 sürüm 2004 (19041) veya üstü.
 - **Programlar:** masaüstü programları ve Microsoft Store uygulamaları (boyut, tür, yayıncı, sürüm, kurulma tarihi), arama ve tür filtresi; masaüstü programları kendi kaldırıcısıyla, Store uygulamaları Windows paket yöneticisiyle kaldırılır. Windows bileşeni olan Store paketleri işaretlenir ve kaldırmadan önce ayrıca uyarı gösterilir.
 - **Boş program klasörleri:** Program Files / ProgramData / AppData içinde hiç dosya içermeyen kalıntı klasörleri bulma ve silme (yüklü programların kendi klasörleri ve Windows klasörleri hariç; silmeden hemen önce tekrar kontrol edilir)
 - Çöp Kutusu'na gönderme ya da kalıcı silme, kilitli dosyalarda kısmi silme raporu
-- Windows, Program Files, kullanıcı profili, sürücü kökü ve sistem dosyaları için silme koruması
+- Windows, Program Files, kullanıcı profili, sürücü kökü, sistem dosyaları ve bunları içeren üst klasörler için silme koruması
 
 ## Faz 2 (tamamlandı)
 
 - **Harita:** klasörleri boyutlarıyla orantılı kutular olarak gösteren iç içe treemap; tıklayınca içine girer, sağ tıkla silinir
 - **"Bu nedir?":** pagefile, WinSxS, Windows.old, node_modules, Steam, AppData gibi bilinen klasör ve dosyalar için açıklama ve öneri (ağaçta ayrıntı paneli, listelerde sütun)
 - **Kopya dosya bulucu:** boyut → baş/son → tam içerik (XxHash128) karşılaştırması; sabit bağlantılar (hard link) kopya sayılmaz; akıllı seçim (en eskisi kalır); bir grubun tüm kopyaları silinemez
-- **Karantina:** silinenler aynı sürücüde gizli bir klasöre taşınır (anında), 7 gün geri yüklenebilir, sonra otomatik silinir
+- **Karantina:** silinenler aynı sürücüde gizli bir klasöre taşınır (anında), 7 gün geri yüklenebilir, sonra otomatik silinir. USB disklerdeki ve kaydı bulunamayan öğeler otomatik silinmez. Öğenin kaydı taşımadan önce yazılır; karantinadaki yeri kayıttan okunmaz, her zaman yeniden üretilir ve yol üstünde junction varsa işlem reddedilir
 - **MFT ile hızlı tarama:** yönetici olarak çalışırken NTFS sürücüler dosya tablosu doğrudan okunarak taranır; olmazsa klasör taramasına geçilir
 
 ## Faz 3 (tamamlandı)
