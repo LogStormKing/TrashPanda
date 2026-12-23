@@ -1,4 +1,6 @@
 ﻿using TrashPanda.Core.Localization;
+using TrashPanda.Core.Quarantine;
+
 namespace TrashPanda.Core.Safety;
 
 /// <summary>
@@ -7,6 +9,9 @@ namespace TrashPanda.Core.Safety;
 /// </summary>
 public static class SafetyGuard
 {
+    /// <summary>Kullanıcı profillerinin durduğu klasör (C:\Users); profil sürücü kökündeyse null.</summary>
+    private static readonly string? UsersFolder = FindUsersFolder();
+
     private static readonly string[] ProtectedTrees = BuildProtectedTrees();
 
     private static readonly HashSet<string> ProtectedExact = BuildProtectedExact();
@@ -15,6 +20,46 @@ public static class SafetyGuard
     {
         "pagefile.sys", "hiberfil.sys", "swapfile.sys", "DumpStack.log.tmp", "bootmgr", "BOOTNXT",
     };
+
+    /// <summary>Windows'un ve hesabın kendi verileri: içindekiler de silinemez.</summary>
+    private static readonly string[] SystemDataTrees = BuildSystemDataTrees();
+
+    private static string Folder(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
+
+    private static string? FindUsersFolder()
+    {
+        var parent = Path.GetDirectoryName(Folder(Environment.SpecialFolder.UserProfile));
+        return string.IsNullOrEmpty(parent) || Path.GetDirectoryName(parent) is null ? null : Normalize(parent);
+    }
+
+    private static string[] BuildSystemDataTrees()
+    {
+        var list = new List<string>();
+        void Add(string root, params string[] names)
+        {
+            if (!string.IsNullOrEmpty(root)) list.AddRange(names.Select(n => Normalize(Path.Join(root, n))));
+        }
+
+        Add(Path.GetPathRoot(Folder(Environment.SpecialFolder.Windows)) ?? "", "Boot", "EFI", "Recovery", "$WinREAgent");
+        Add(Folder(Environment.SpecialFolder.CommonApplicationData), "Microsoft", "Package Cache");
+        // Kayıtlı parolalar, sertifikalar ve bunları açan anahtarlar.
+        string[] secrets = [@"Microsoft\Credentials", @"Microsoft\Crypto", @"Microsoft\Protect", @"Microsoft\SystemCertificates", @"Microsoft\Vault"];
+        Add(Folder(Environment.SpecialFolder.ApplicationData), secrets);
+        Add(Folder(Environment.SpecialFolder.LocalApplicationData), secrets);
+        return [.. list];
+    }
+
+    private static bool IsSameOrUnder(string path, string root) =>
+        path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Başka bir hesabın profili mi? (Public klasörünün içi ortaktır, silinebilir.)</summary>
+    private static bool IsOtherUserProfile(string full)
+    {
+        if (UsersFolder is null || full.Length <= UsersFolder.Length || !IsSameOrUnder(full, UsersFolder)) return false;
+        return !IsSameOrUnder(full, Normalize(Folder(Environment.SpecialFolder.UserProfile)))
+            && !IsSameOrUnder(full, Path.Join(UsersFolder, "Public"));
+    }
 
     private static string[] BuildProtectedTrees()
     {
@@ -39,6 +84,14 @@ public static class SafetyGuard
         Add(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         Add(Environment.GetFolderPath(Environment.SpecialFolder.Desktop));
         Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+        if (UsersFolder is not null) Add(Path.Join(UsersFolder, "Public"));
+
+        var local = Folder(Environment.SpecialFolder.LocalApplicationData);
+        Add(Path.Join(Folder(Environment.SpecialFolder.ApplicationData), "Microsoft"));
+        Add(Path.Join(local, "Microsoft"));
+        Add(Path.Join(local, "Packages"));
+        Add(Path.Join(Path.GetDirectoryName(local), "LocalLow"));
+        Add(Path.Join(local, "TrashPanda")); // ayarlar, geçmiş ve karantina
         return set;
     }
 
@@ -64,6 +117,15 @@ public static class SafetyGuard
             name.Equals("Recovery", StringComparison.OrdinalIgnoreCase) && root is not null && string.Equals(Path.GetDirectoryName(full), Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
             return Loc.T("Bu klasör Windows tarafından yönetilir.");
 
+        if (QuarantineStore.IsQuarantinePath(full))
+            return Loc.T("Karantinadaki öğeler buradan silinemez. 'Karantina' sekmesinden geri yükleyin ya da kalıcı silin.");
+
+        if (IsOtherUserProfile(full))
+            return Loc.T("Bu öğe başka bir kullanıcı hesabına ait.");
+
+        if (SystemDataTrees.Any(t => IsSameOrUnder(full, t)))
+            return Loc.T("Bu klasör Windows tarafından yönetilir.");
+
         if (ProtectedExact.Contains(full))
             return Loc.T("Bu klasör Windows ve kullanıcı profili için gereklidir.");
 
@@ -78,7 +140,7 @@ public static class SafetyGuard
 
         // Korunan bir klasörü içeren üst klasör de silinemez (ör. AppData, Masaüstü'nü içeren OneDrive).
         var prefix = full + Path.DirectorySeparatorChar;
-        if (ProtectedExact.Concat(ProtectedTrees).FirstOrDefault(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) is { } inner)
+        if (ProtectedExact.Concat(ProtectedTrees).Concat(SystemDataTrees).FirstOrDefault(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) is { } inner)
             return Loc.F("Bu klasör korunan bir klasörü içeriyor: {0}", inner);
 
         return null;

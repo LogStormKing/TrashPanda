@@ -49,7 +49,8 @@ public sealed class JunkCategory
 }
 
 /// <summary>Silinecek tek bir öğe (dosya ya da klasör).</summary>
-public sealed record JunkItem(string Path, long Size, long FileCount, bool IsDirectory);
+/// <param name="MinAgeDays">Bu kadar günden yeni içerik silinmez; silmeden hemen önce yeniden bakılır.</param>
+public sealed record JunkItem(string Path, long Size, long FileCount, bool IsDirectory, int MinAgeDays);
 
 public sealed class JunkMeasurement
 {
@@ -75,5 +76,8 @@ public sealed class CleanResult
     public long FreedBytes { get; set; }
     public long DeletedItems { get; set; }
     public long FailedItems { get; set; }
+
+    /// <summary>Taramadan sonra değiştiği için dokunulmayan öğeler.</summary>
+    public long SkippedItems { get; set; }
     public List<string> FailedPaths { get; } = [];
 }

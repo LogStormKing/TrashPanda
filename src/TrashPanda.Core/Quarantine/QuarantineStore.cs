@@ -47,10 +47,10 @@ public static class QuarantineStore
     private static string ProfileRoot =>
         Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrashPanda", "Karantina");
 
-    /// <summary>Taramadan ve listelerden gizlenmesi gereken karantina klasörleri.</summary>
+    /// <summary>Yol bir karantina klasörü mü ya da onun içinde mi? Taramadan gizlenir ve elle silinemez.</summary>
     public static bool IsQuarantinePath(string path) =>
-        path.StartsWith(ProfileRoot, StringComparison.OrdinalIgnoreCase) ||
-        path.Contains(@"\" + DriveFolderName, StringComparison.OrdinalIgnoreCase);
+        (path + @"\").StartsWith(ProfileRoot + @"\", StringComparison.OrdinalIgnoreCase) ||
+        (path + @"\").Contains($@"\{DriveFolderName}\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Verilen yolun taşınacağı, aynı sürücüdeki karantina kökü.</summary>
     private static string RootFor(string path)

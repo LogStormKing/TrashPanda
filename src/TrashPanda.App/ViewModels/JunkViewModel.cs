@@ -164,6 +164,9 @@ public partial class JunkViewModel : ObservableObject
                 msg += Loc.F("\n\n{0} öğe kullanımda olduğu ya da izin olmadığı için tamamen silinemedi. ", SizeFormatter.Count(result.FailedItems)) +
                        Loc.T("İlgili programları kapatıp tekrar deneyebilirsiniz.");
 
+            if (result.SkippedItems > 0)
+                msg += Loc.F("\n\n{0} öğe taramadan sonra değiştiği için silinmedi.", SizeFormatter.Count(result.SkippedItems));
+
             BusyText = Loc.T("Yeniden hesaplanıyor…");
             var fresh = await Task.Run(() => JunkScanner.MeasureAll(JunkCatalog.All, CancellationToken.None));
             Load(fresh);

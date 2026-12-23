@@ -816,5 +816,8 @@
  "Bilinmiyor (kaydı yok)": "Unknown (no record)",
  "Otomatik silinmez": "Not deleted automatically",
  "USB disklerdeki ve kaydı bulunamayan öğeler otomatik silinmez.": "Items on USB drives and items without a record are not deleted automatically.",
- "'Karantina' sekmesinden geri yüklenebilir. Bu sürücüdeki öğeler otomatik silinmez.": "It can be restored from the 'Quarantine' page. Items on this drive are not deleted automatically."
+ "'Karantina' sekmesinden geri yüklenebilir. Bu sürücüdeki öğeler otomatik silinmez.": "It can be restored from the 'Quarantine' page. Items on this drive are not deleted automatically.",
+ "\n\n{0} öğe taramadan sonra değiştiği için silinmedi.": "\n\n{0} items were kept because they changed after the scan.",
+ "Karantinadaki öğeler buradan silinemez. 'Karantina' sekmesinden geri yükleyin ya da kalıcı silin.": "Quarantined items cannot be deleted from here. Restore or permanently delete them on the 'Quarantine' page.",
+ "Bu öğe başka bir kullanıcı hesabına ait.": "This item belongs to another user account."
 }

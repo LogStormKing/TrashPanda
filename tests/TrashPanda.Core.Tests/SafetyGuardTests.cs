@@ -8,6 +8,8 @@ public class SafetyGuardTests
     private static string Local => F(Environment.SpecialFolder.LocalApplicationData);
     private static string AppData => Path.GetDirectoryName(Local)!;
 
+    private static string Users => Path.GetDirectoryName(F(Environment.SpecialFolder.UserProfile))!;
+
     public static TheoryData<string> Protected => new()
     {
         AppData,
@@ -29,6 +31,26 @@ public class SafetyGuardTests
         @"C:\pagefile.sys",
         @"C:\$Recycle.Bin",
         @"D:\System Volume Information",
+        Path.Join(Users, "BaskaKullanici"),
+        Path.Join(Users, "BaskaKullanici", "Documents", "a.docx"),
+        F(Environment.SpecialFolder.UserProfile) + "X",
+        Path.Join(Users, "Public"),
+        Path.Join(F(Environment.SpecialFolder.CommonApplicationData), "Microsoft", "Crypto"),
+        Path.Join(F(Environment.SpecialFolder.CommonApplicationData), "Package Cache"),
+        Path.Join(Local, "Microsoft"),
+        Path.Join(Local, "Packages"),
+        Path.Join(AppData, "LocalLow"),
+        Path.Join(F(Environment.SpecialFolder.ApplicationData), "Microsoft"),
+        Path.Join(F(Environment.SpecialFolder.ApplicationData), "Microsoft", "Protect", "anahtar"),
+        Path.Join(Local, "Microsoft", "Credentials"),
+        @"C:\Boot",
+        @"C:\EFI\Microsoft",
+        @"C:\Recovery\WindowsRE",
+        @"C:\$WinREAgent",
+        @"D:\TrashPanda.Karantina",
+        @"D:\TrashPanda.Karantina\0123456789ab\a.txt",
+        Path.Join(Local, "TrashPanda", "Karantina", "0123456789ab"),
+        Path.Join(Local, "TrashPanda"),
     };
 
     [Theory]
@@ -39,8 +61,13 @@ public class SafetyGuardTests
     {
         Path.Join(Local, "BirProgram"),
         Path.Join(F(Environment.SpecialFolder.Desktop), "eski.zip"),
-        F(Environment.SpecialFolder.UserProfile) + "X",
         F(Environment.SpecialFolder.Windows) + ".old",
+        Path.Join(Users, "Public", "Videos", "a.mp4"),
+        Path.Join(Local, "Microsoft", "Teams"),
+        Path.Join(F(Environment.SpecialFolder.CommonApplicationData), "BirProgram"),
+        @"D:\Boot2",
+        @"D:\oyun\Boot",
+        @"D:\TrashPanda.Karantina-yedek",
         AppData + "2",
         @"D:\Oyunlar",
     };

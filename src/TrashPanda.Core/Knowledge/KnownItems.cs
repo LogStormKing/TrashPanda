@@ -110,9 +110,9 @@ public static class KnownItems
                 Loc.T("Büyük güncellemeden sonra kalan önceki Windows. Silinirse önceki sürüme geri dönülemez."), C,
                 Loc.T("'Çöp Dosyalar > Windows.old' (yönetici) ya da Windows Disk Temizleme ile kaldırın."))),
             DirName("TrashPanda.Karantina", new(Loc.T("Çöp Bulucu karantinası"),
-                Loc.T("Bu uygulamanın karantinaya aldığı dosyalar. 7 gün sonra otomatik silinir."), D, Loc.T("'Karantina' sekmesinden yönetin."))),
+                Loc.T("Bu uygulamanın karantinaya aldığı dosyalar. 7 gün sonra otomatik silinir."), K, Loc.T("'Karantina' sekmesinden yönetin."))),
             UnderPath(@"%LOCALAPPDATA%\TrashPanda\Karantina", new(Loc.T("Çöp Bulucu karantinası"),
-                Loc.T("Bu uygulamanın karantinaya aldığı dosyalar. 7 gün sonra otomatik silinir."), D, Loc.T("'Karantina' sekmesinden yönetin."))),
+                Loc.T("Bu uygulamanın karantinaya aldığı dosyalar. 7 gün sonra otomatik silinir."), K, Loc.T("'Karantina' sekmesinden yönetin."))),
 
             ExactPath(@"%WINDIR%\WinSxS", new(Loc.T("Windows bileşen deposu (WinSxS)"),
                 Loc.T("Windows'un tüm bileşen sürümleri. Dosyaların çoğu başka yerlere bağlıdır (hard link), bu yüzden gerçekte göründüğünden az yer kaplar."), K,

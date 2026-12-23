@@ -4,6 +4,7 @@ using System.IO.Enumeration;
 using System.IO.Hashing;
 using System.Runtime.InteropServices;
 using TrashPanda.Core.Quarantine;
+using TrashPanda.Core.Scanning;
 using Microsoft.Win32.SafeHandles;
 
 namespace TrashPanda.Core.Duplicates;
@@ -261,7 +262,8 @@ public static class DuplicateFinder
         var name = Path.GetFileName(path);
         if (name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) ||
             name.Equals(Loc.T("System Volume Information"), StringComparison.OrdinalIgnoreCase) ||
-            QuarantineStore.IsQuarantinePath(path))
+            QuarantineStore.IsQuarantinePath(path) ||
+            ScanExclusions.IsExcluded(path))
             return true;
 
         foreach (var ex in excluded)

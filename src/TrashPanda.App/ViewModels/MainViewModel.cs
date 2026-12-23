@@ -471,7 +471,12 @@ public partial class MainViewModel : ObservableObject, IItemActions
             _ => Loc.F("\"{0}\" {1} ({2}) KALICI olarak silinecek. Bu işlem geri alınamaz.\n\n{3}", name, kind, SizeFormatter.Format(item.Size), item.FullPath),
         };
 
-        if (!await Dialogs.ConfirmAsync(Loc.T("Silmeyi onayla"), message, ModeButtonText(mode), danger: mode == DeleteMode.Permanent))
+        // "Elle silmeyin" denen öğelerde (ör. .git, Steam oyunları) neden silinmemesi gerektiği onayda da yazılır.
+        var keep = KnownItems.Describe(item.FullPath, item.IsDirectory) is { Verdict: Verdict.Keep } info ? info : null;
+        if (keep is not null)
+            message += $"\n\n⚠ {keep.VerdictText}: {keep.Title}. {keep.Description} {keep.Advice}".TrimEnd();
+
+        if (!await Dialogs.ConfirmAsync(Loc.T("Silmeyi onayla"), message, ModeButtonText(mode), danger: keep is not null || mode == DeleteMode.Permanent))
             return;
 
         IsBusy = true;

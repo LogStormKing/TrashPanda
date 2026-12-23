@@ -46,6 +46,11 @@ public static class Cleaner
                 foreach (var item in m.Items)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (JunkScanner.ChangedSinceScan(item, ct))
+                    {
+                        result.SkippedItems++;
+                        continue;
+                    }
                     Accumulate(part, item.Path, item.Size, item.IsDirectory, mode, m.Category.Name, ct);
                 }
             }

@@ -52,7 +52,10 @@ if ($Uninstall) {
     foreach ($k in "Directory\shell\TrashPanda", "Directory\Background\shell\TrashPanda", "Drive\shell\TrashPanda") {
         Remove-Item "HKCU:\Software\Classes\$k" -Recurse -Force -ErrorAction SilentlyContinue
     }
+    # Görev hiç oluşturulmadıysa schtasks hata yazar; "Stop" ile bu, kaldırmayı yarıda keserdi.
+    $ErrorActionPreference = "Continue"
     schtasks.exe /Delete /TN "TrashPanda\Düzenli tarama" /F 2>$null | Out-Null
+    $ErrorActionPreference = "Stop"
     Remove-Item $uninstallKey -Recurse -Force -ErrorAction SilentlyContinue
     if ($RemoveData) { Remove-Item (Join-Path $env:LOCALAPPDATA "TrashPanda") -Recurse -Force -ErrorAction SilentlyContinue }
     # Çalışan betik kendi klasöründe olabilir; klasörü biraz sonra silen ayrı bir işlem başlat.

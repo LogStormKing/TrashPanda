@@ -74,13 +74,13 @@ public static class JunkScanner
             {
                 var fi = new FileInfo(path);
                 if (fi.LastWriteTimeUtc < cutoff && seen.Add(path))
-                    m.Items.Add(new JunkItem(path, fi.Length, 1, false));
+                    m.Items.Add(new JunkItem(path, fi.Length, 1, false, target.MinAgeDays));
             }
             else if (Directory.Exists(path) && seen.Add(path))
             {
                 var (size, files, denied, newest) = MeasureDirectory(path, ct);
                 m.HadAccessDenied |= denied;
-                if (newest < cutoff) m.Items.Add(new JunkItem(path, size, files, true));
+                if (newest < cutoff) m.Items.Add(new JunkItem(path, size, files, true, target.MinAgeDays));
             }
             return;
         }
@@ -92,7 +92,7 @@ public static class JunkScanner
         {
             var opts = target.Recursive ? Deep : TopLevel;
             var e = new FileSystemEnumerable<JunkItem>(path,
-                (ref FileSystemEntry x) => new JunkItem(x.ToFullPath(), x.Length, 1, false), opts)
+                (ref FileSystemEntry x) => new JunkItem(x.ToFullPath(), x.Length, 1, false, target.MinAgeDays), opts)
             {
                 ShouldIncludePredicate = (ref FileSystemEntry x) =>
                 {
@@ -124,20 +124,33 @@ public static class JunkScanner
                 if (entry.Reparse)
                 {
                     // Bağlantının kendisi silinir, hedefi değil; yer kaplamaz.
-                    m.Items.Add(new JunkItem(entry.Path, 0, 0, true));
+                    m.Items.Add(new JunkItem(entry.Path, 0, 0, true, target.MinAgeDays));
                     continue;
                 }
                 var (size, files, denied, newest) = MeasureDirectory(entry.Path, ct);
                 m.HadAccessDenied |= denied;
                 // Klasörün kendi tarihi derindeki değişiklikleri göstermez: içinde yeni bir şey varsa hâlâ kullanılıyordur.
                 if (newest >= cutoff) continue;
-                m.Items.Add(new JunkItem(entry.Path, size, files, true));
+                m.Items.Add(new JunkItem(entry.Path, size, files, true, target.MinAgeDays));
             }
             else
             {
-                m.Items.Add(new JunkItem(entry.Path, entry.Len, 1, false));
+                m.Items.Add(new JunkItem(entry.Path, entry.Len, 1, false, target.MinAgeDays));
             }
         }
+    }
+
+    /// <summary>Öğe taramadan sonra değişti mi? Yaş sınırı olan öğeler silinmeden hemen önce buna bakılır.</summary>
+    internal static bool ChangedSinceScan(JunkItem item, CancellationToken ct)
+    {
+        if (item.MinAgeDays <= 0) return false;
+        var cutoff = DateTime.UtcNow.AddDays(-item.MinAgeDays);
+        var info = item.IsDirectory ? (FileSystemInfo)new DirectoryInfo(item.Path) : new FileInfo(item.Path);
+        if (!info.Exists) return false;
+        if (info.LastWriteTimeUtc >= cutoff) return true;
+        // Bağlantının hedefine bakılmaz: yalnızca bağlantının kendisi silinir.
+        return item.IsDirectory && (info.Attributes & FileAttributes.ReparsePoint) == 0
+            && MeasureDirectory(item.Path, ct).Newest >= cutoff;
     }
 
     /// <summary>Klasörün boyutu, dosya sayısı ve içindeki (alt klasörler dahil) en son değişiklik (UTC).</summary>
