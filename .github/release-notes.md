@@ -2,6 +2,16 @@
 
 **TrashPanda**, bilgisayarınızdaki diskleri tarayıp yeri neyin doldurduğunu gösteren ve çöp dosyaları güvenle temizleyen bir Windows uygulamasıdır.
 
+## 🔒 0.1.1'de neler değişti?
+
+Bu sürüm silme işlemlerini daha güvenli yapar; güncellemeniz önerilir.
+
+- **Karantina** sağlamlaştırıldı: kayıtlar artık tek tek ve güvenli biçimde saklanır, USB disklerdeki öğeler otomatik silinmez.
+- **Temizlik** silmeden hemen önce geçici dosyalara yeniden bakar; taramadan sonra değişenlere dokunmaz.
+- **Daha geniş koruma:** diğer kullanıcıların dosyaları, önyükleme klasörleri, kayıtlı parola ve anahtarlar, karantinanın kendisi elle silinemez.
+- **Kopya bulucu** hariç tuttuğunuz klasörlere girmez.
+- **Kaldırma** artık yarıda kalmaz. 0.1.0 kuruluysa önce bu sürümü üzerine kurun, sonra kaldırın.
+
 ## ⬇️ Hangisini indirmeliyim?
 
 | Dosya | Ne için? |
@@ -20,7 +30,7 @@
 
 - **Diski neyin doldurduğunu bulur:** dosya türleri, klasör ağacı, kutu haritası (treemap), en büyük dosyalar ve klasörler; arama ve filtrelerle
 - **Çöp dosyaları temizler:** Windows geçici dosyaları, güncelleme önbelleği, tarayıcı, oyun ve geliştirici önbellekleri, Geri Dönüşüm Kutusu…
-- **Güvenli silme:** silinenler önce **karantinaya** alınır, belirlediğiniz gün boyunca geri yüklenebilir; tüm silmeler **silme günlüğüne** yazılır
+- **Güvenli silme:** silinenler önce **karantinaya** alınır, belirlediğiniz gün boyunca geri yüklenebilir; yapılan temizlikler **silme günlüğüne** yazılır
 - **"Bu nedir?":** sistem dosyalarının ve büyük klasörlerin ne olduğunu, silinip silinemeyeceğini açıklar
 - **Silmeden yer açma önerileri:** oyunları boş sürücüye taşıma, şeffaf sıkıştırma, hazırda bekletme ve geri yükleme noktası ayarları
 - **Kopya dosyaları** bulur (her gruptan en az biri korunur)
@@ -41,6 +51,8 @@ Ayarlar > Uygulamalar > TrashPanda > Kaldır. Tarama geçmişi, karantina ve aya
 <summary><b>English</b></summary>
 
 TrashPanda scans your drives, shows what is filling them up and safely cleans junk files.
+
+**New in 0.1.1:** safer quarantine, junk is re-checked right before deletion, more protected folders, the duplicate finder respects excluded folders, and uninstalling no longer stops halfway. If you have 0.1.0 installed, install this version over it before uninstalling.
 
 - **Recommended:** download `…-kurulum.zip`, extract it and double-click `Kur.cmd` to install for the current user (no admin rights needed). It appears in the Start menu and can be removed from Settings > Apps.
 - **Portable:** download the `.exe` and run it directly.
