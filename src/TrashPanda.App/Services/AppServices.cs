@@ -72,15 +72,14 @@ public static class Shell
         try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch { }
     }
 
-    /// <summary>Uygulamayı yönetici olarak yeniden başlatır. Kullanıcı UAC'yi reddederse false.</summary>
-    public static bool RestartAsAdmin()
+    /// <summary>Yönetici olarak ikinci bir kopya başlatır; o, bu kopyanın kapanmasını bekler. Kullanıcı UAC'yi reddederse false.</summary>
+    public static bool StartAsAdmin()
     {
         try
         {
             var exe = Environment.ProcessPath;
             if (exe is null) return false;
             Process.Start(new ProcessStartInfo(exe, SingleInstance.RestartArgument) { UseShellExecute = true, Verb = "runas" });
-            Application.Current.Shutdown();
             return true;
         }
         catch (Win32Exception)

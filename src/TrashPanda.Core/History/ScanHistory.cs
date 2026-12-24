@@ -7,6 +7,7 @@ namespace TrashPanda.Core.History;
 /// <summary>Bir taramanın kalıcı özeti: sürücü doluluğu, büyük klasörlerin boyutları ve dosya türleri.</summary>
 public sealed class ScanSnapshot
 {
+    /// <summary>1: 0.1.2 ve öncesi. 2: dosya türleri dilden bağımsız adla ve yeni uzantı gruplarıyla yazılır.</summary>
     public int Version { get; set; } = 1;
     public DateTime TakenAt { get; set; }
 
@@ -34,7 +35,7 @@ public sealed class DriveSnapshot
     /// <summary>Tam yol → boyut. Yalnızca belli bir boyutun üstündeki klasörler saklanır.</summary>
     public Dictionary<string, long> Folders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Dosya türü grubu → bayt.</summary>
+    /// <summary>Dosya türü grubu (dilden bağımsız ad) → bayt.</summary>
     public Dictionary<string, long> Types { get; set; } = [];
 
     public long UsedSpace => TotalSize - FreeSpace;
@@ -77,7 +78,7 @@ public static class ScanHistory
 
     public static ScanSnapshot CreateSnapshot(IEnumerable<ScanResult> results, long junkBytes, string trigger)
     {
-        var snap = new ScanSnapshot { TakenAt = DateTime.Now, JunkBytes = junkBytes, Trigger = trigger };
+        var snap = new ScanSnapshot { Version = 2, TakenAt = DateTime.Now, JunkBytes = junkBytes, Trigger = trigger };
         foreach (var r in results)
         {
             var d = new DriveSnapshot
@@ -105,7 +106,7 @@ public static class ScanHistory
             }
 
             foreach (var t in FileTypeCatalog.Summarize(r.Extensions))
-                d.Types[t.Category] = t.Bytes;
+                d.Types[t.Key] = t.Bytes;
 
             snap.Drives.Add(d);
         }
@@ -141,7 +142,11 @@ public static class ScanHistory
                 if (s is null) continue;
                 s.FilePath = f;
                 // Sözlüklerin büyük/küçük harf duyarsızlığı JSON'dan okununca kaybolur.
-                foreach (var d in s.Drives) d.Folders = new Dictionary<string, long>(d.Folders, StringComparer.OrdinalIgnoreCase);
+                foreach (var d in s.Drives)
+                {
+                    d.Folders = new Dictionary<string, long>(d.Folders, StringComparer.OrdinalIgnoreCase);
+                    d.Types = d.Types.GroupBy(t => FileTypeCatalog.KeyOf(t.Key)).ToDictionary(g => g.Key, g => g.Sum(t => t.Value));
+                }
                 list.Add(s);
             }
             catch { /* bozuk kayıt: atla */ }
@@ -199,7 +204,8 @@ public static class ScanHistory
             cmp.Grown.AddRange(MostSpecific(changes.Where(c => c.Delta > 0).OrderByDescending(c => c.Delta).ToList()).Take(top));
             cmp.Shrunk.AddRange(MostSpecific(changes.Where(c => c.Delta < 0).OrderBy(c => c.Delta).ToList()).Take(top));
 
-            foreach (var type in od.Types.Keys.Union(nd.Types.Keys))
+            // Uzantıların grupları sürümler arasında değiştiyse fark gerçek değildir.
+            foreach (var type in older.Version == newer.Version ? od.Types.Keys.Union(nd.Types.Keys) : [])
             {
                 long delta = nd.Types.GetValueOrDefault(type) - od.Types.GetValueOrDefault(type);
                 if (Math.Abs(delta) >= 100L * 1024 * 1024) cmp.TypeChanges.Add((type, delta));

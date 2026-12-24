@@ -1,4 +1,5 @@
 ﻿using System.Runtime.InteropServices;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.Core.Native;
 
@@ -52,6 +53,7 @@ public static class ShellNative
     /// <returns>İşlem iptal edilmediyse ve hata yoksa true.</returns>
     public static bool SendToRecycleBin(string path, IntPtr ownerWindow = default)
     {
+        if (!SafePath.IsLiteral(path)) return false;
         var op = new SHFILEOPSTRUCT
         {
             hwnd = ownerWindow,

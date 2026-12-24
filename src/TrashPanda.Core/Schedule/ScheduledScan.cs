@@ -1,6 +1,9 @@
 ﻿using TrashPanda.Core.Localization;
 using System.Diagnostics;
+using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using TrashPanda.Core.Drives;
 using TrashPanda.Core.History;
 using TrashPanda.Core.Junk;
@@ -23,6 +26,8 @@ public sealed class ScheduleSettings
     public int NotifyJunkGb { get; set; } = 5;
     public DateTime? LastRun { get; set; }
     public string LastResult { get; set; } = "";
+    /// <summary>Windows'taki görevin hangi sürümle oluşturulduğu; eskiyse yenilenir.</summary>
+    public int TaskVersion { get; set; }
 }
 
 /// <summary>Windows Görev Zamanlayıcı ile düzenli arka plan taraması.</summary>
@@ -50,19 +55,92 @@ public static class ScheduledScan
         AtomicFile.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     }
 
+    /// <summary>2: pilde de çalışır, kaçan tarama sonradan yapılır.</summary>
+    private const int CurrentTaskVersion = 2;
+
+    /// <summary>
+    /// Görevi Windows'a kaydeder ya da kaldırır. Ayar yalnızca bu başarılıysa saklanır; yoksa uygulama
+    /// aslında olmayan bir taramayı açık gösterirdi. Hata varsa açıklamasını döndürür.
+    /// </summary>
+    public static string? Apply(ScheduleSettings s, string exePath)
+    {
+        var error = s.Enabled ? Register(s, exePath) : Unregister();
+        if (error is not null) return error;
+        s.TaskVersion = CurrentTaskVersion;
+        Save(s);
+        return null;
+    }
+
+    /// <summary>Eski bir sürümün oluşturduğu görevi yeni ayarlarla yeniler.</summary>
+    /// <param name="exePath">Görevin başlattığı program artık yoksa kullanılacak yol.</param>
+    public static void UpgradeTask(string exePath)
+    {
+        var s = Load();
+        if (!s.Enabled || s.TaskVersion >= CurrentTaskVersion) return;
+        if (RunSchtasks($"/Query /TN \"{DefaultTaskName}\" /XML", out var xml) is not null) return; // görev yok: kullanıcı silmiş
+        // Kurulu olmayan başka bir kopya açıldı diye görev o kopyayı başlatır hale gelmesin.
+        Apply(s, CommandOf(xml) is { } current && File.Exists(current) ? current : exePath);
+    }
+
+    /// <summary>Görev tanımındaki programın yolu; tanım okunamazsa null.</summary>
+    internal static string? CommandOf(string xml)
+    {
+        try { return XDocument.Parse(xml).Descendants().FirstOrDefault(e => e.Name.LocalName == "Command")?.Value.Trim('"'); }
+        catch (System.Xml.XmlException) { return null; }
+    }
+
     /// <summary>Görevi oluşturur ya da günceller. Hata varsa açıklamasını döndürür.</summary>
     public static string? Register(ScheduleSettings s, string exePath, string taskName = DefaultTaskName)
     {
-        string[] days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
-        var when = s.Frequency switch
+        var file = Path.Join(Path.GetTempPath(), $"TrashPanda-{Guid.NewGuid():N}.xml");
+        try
         {
-            0 => "/SC DAILY",
-            2 => "/SC MONTHLY /D 1",
-            _ => $"/SC WEEKLY /D {days[Math.Clamp(s.DayOfWeek, 0, 6)]}",
+            byte[] content = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(BuildTaskXml(s, exePath, DateTime.Now))];
+            File.WriteAllBytes(file, content);
+
+            // Geçici klasöre her program yazabilir: schtasks okuyana kadar dosya kilitlenir ve içeriğinin değişmediğine bakılır.
+            using var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var actual = new byte[content.Length];
+            locked.ReadExactly(actual);
+            if (locked.Length != content.Length || !actual.AsSpan().SequenceEqual(content)) return Loc.T("Görev dosyası yazılırken değiştirildi.");
+            return RunSchtasks($"/Create /F /TN \"{taskName}\" /XML \"{file}\"");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
+        finally
+        {
+            try { File.Delete(file); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Görev tanımı. schtasks'ın komut satırı seçenekleriyle kurulan görev pilde çalışmaz ve kaçırdığı saati telafi etmez;
+    /// bunlar yalnızca XML ile ayarlanabilir. Görev, kullanıcı oturum açmışken normal yetkiyle çalışır.
+    /// </summary>
+    internal static string BuildTaskXml(ScheduleSettings s, string exePath, DateTime now)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+        XElement E(string name, params object[] content) => new(ns + name, content);
+        string[] days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        var months = System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.MonthNames.Where(m => m.Length > 0);
+
+        var start = now.Date.AddHours(Math.Clamp(s.Hour, 0, 23));
+        if (start <= now) start = start.AddDays(1);
+        var schedule = s.Frequency switch
+        {
+            0 => E("ScheduleByDay", E("DaysInterval", 1)),
+            2 => E("ScheduleByMonth", E("DaysOfMonth", E("Day", 1)), E("Months", months.Select(m => (object)E(m)).ToArray())),
+            _ => E("ScheduleByWeek", E("DaysOfWeek", E(days[Math.Clamp(s.DayOfWeek, 0, 6)])), E("WeeksInterval", 1)),
         };
-        // Görev, kullanıcı oturum açmışken normal yetkiyle çalışır.
-        var args = $"/Create /F /TN \"{taskName}\" /TR \"\\\"{exePath}\\\" {Argument}\" {when} /ST {Math.Clamp(s.Hour, 0, 23):00}:00 /IT";
-        return RunSchtasks(args);
+
+        return E("Task", new XAttribute("version", "1.2"),
+            E("Triggers", E("CalendarTrigger", E("StartBoundary", start.ToString("s")), E("Enabled", true), schedule)),
+            E("Principals", E("Principal", new XAttribute("id", "Author"),
+                E("UserId", WindowsIdentity.GetCurrent().User!.Value), E("LogonType", "InteractiveToken"), E("RunLevel", "LeastPrivilege"))),
+            E("Settings",
+                E("MultipleInstancesPolicy", "IgnoreNew"), E("DisallowStartIfOnBatteries", false), E("StopIfGoingOnBatteries", false),
+                E("StartWhenAvailable", true), E("ExecutionTimeLimit", "PT4H"), E("Enabled", true)),
+            E("Actions", new XAttribute("Context", "Author"),
+                E("Exec", E("Command", $"\"{exePath}\""), E("Arguments", Argument)))).ToString();
     }
 
     public static string? Unregister(string taskName = DefaultTaskName)
@@ -74,8 +152,18 @@ public static class ScheduledScan
 
     public static bool IsRegistered(string taskName = DefaultTaskName) => RunSchtasks($"/Query /TN \"{taskName}\"") is null;
 
-    private static string? RunSchtasks(string args)
+    /// <summary>schtasks hatalarını eski konsol kod sayfasıyla yazar; UTF-8 okununca Türkçe harfler bozulur.</summary>
+    private static Encoding OemEncoding()
     {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        return Encoding.GetEncoding(System.Globalization.CultureInfo.InstalledUICulture.TextInfo.OEMCodePage);
+    }
+
+    private static string? RunSchtasks(string args) => RunSchtasks(args, out _);
+
+    private static string? RunSchtasks(string args, out string output)
+    {
+        output = "";
         try
         {
             var psi = new ProcessStartInfo("schtasks.exe", args)
@@ -84,10 +172,14 @@ public static class ScheduledScan
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                StandardOutputEncoding = OemEncoding(),
+                StandardErrorEncoding = OemEncoding(),
             };
             using var p = Process.Start(psi)!;
+            // İkisi birden okunur: biri dolup beklerken diğerini beklemek programı kilitlerdi.
+            var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEnd();
-            p.StandardOutput.ReadToEnd();
+            output = stdout.Result;
             p.WaitForExit(15000);
             return p.ExitCode == 0 ? null : (string.IsNullOrWhiteSpace(stderr) ? $"schtasks {p.ExitCode}" : stderr.Trim());
         }
@@ -151,9 +243,11 @@ public static class ScheduledScan
 
         var summary = string.Join(" · ", snap.Drives.Select(d => Loc.F("{0}: {1} boş", d.Name, SizeFormatter.Format(d.FreeSpace)))) +
                       Loc.F(" · çöp {0}", SizeFormatter.Format(junk));
-        settings.LastRun = snap.TakenAt;
-        settings.LastResult = alerts.Count > 0 ? string.Join(" ", alerts) : summary;
-        Save(settings);
+        // Tarama sürerken ayarlar değiştirilmiş olabilir: yalnızca sonuç alanları yazılır.
+        var latest = Load();
+        latest.LastRun = snap.TakenAt;
+        latest.LastResult = alerts.Count > 0 ? string.Join(" ", alerts) : summary;
+        Save(latest);
         return new BackgroundResult(snap, alerts, summary);
     }
 }

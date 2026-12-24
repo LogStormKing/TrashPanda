@@ -1,4 +1,5 @@
-﻿using TrashPanda.Core.Drives;
+﻿using TrashPanda.Core.Localization;
+using TrashPanda.Core.Drives;
 
 namespace TrashPanda.Core.Scanning;
 
@@ -99,7 +100,9 @@ public sealed class ExtensionStat
 
 public sealed class FileTypeStat
 {
-    public required string Category { get; init; }
+    /// <summary>Dilden bağımsız grup adı.</summary>
+    public required string Key { get; init; }
+    public string Category => Loc.T(Key);
     public long Bytes { get; set; }
     public long Count { get; set; }
     public List<ExtensionStat> TopExtensions { get; } = [];

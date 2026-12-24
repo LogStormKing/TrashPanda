@@ -1,6 +1,10 @@
 ﻿using System.IO.Enumeration;
-using TrashPanda.Core.Native;
 using Microsoft.Win32;
+using TrashPanda.Core.Localization;
+using TrashPanda.Core.Native;
+using TrashPanda.Core.Safety;
+using TrashPanda.Core.Scanning;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.Core.Junk;
 
@@ -10,6 +14,14 @@ public static class JunkScanner
     private static readonly EnumerationOptions TopLevel = new()
     {
         IgnoreInaccessible = true,
+        RecurseSubdirectories = false,
+        AttributesToSkip = 0,
+    };
+
+    /// <summary>Klasör açılamazsa boş saymak yerine hata verir ki "erişilemedi" diye bildirilsin.</summary>
+    private static readonly EnumerationOptions TopLevelStrict = new()
+    {
+        IgnoreInaccessible = false,
         RecurseSubdirectories = false,
         AttributesToSkip = 0,
     };
@@ -33,7 +45,7 @@ public static class JunkScanner
 
     public static JunkMeasurement Measure(JunkCategory category, CancellationToken ct)
     {
-        var m = new JunkMeasurement { Category = category };
+        var m = new JunkMeasurement { Category = category, Risk = category.Risk };
 
         if (category.Kind == JunkKind.RecycleBin)
         {
@@ -43,12 +55,19 @@ public static class JunkScanner
             return m;
         }
 
+        if (category.BlockedReason?.Invoke() is { } blocked)
+        {
+            m.Note = blocked;
+            return m;
+        }
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var target in category.Targets)
         {
             foreach (var path in ResolvePattern(target.PathPattern))
             {
                 ct.ThrowIfCancellationRequested();
+                if (target.CheckLocation && !IsUsableLocation(path, m)) continue;
                 try
                 {
                     CollectItems(target, path, m, seen, ct);
@@ -58,10 +77,29 @@ public static class JunkScanner
             }
         }
 
+        // Adını Windows'un farklı okuduğu öğeler silinemez; hariç tutulan klasörlere hiç dokunulmaz.
+        m.Items.RemoveAll(i => !SafePath.IsLiteral(i.Path) || ScanExclusions.Touches(i.Path) || SafetyGuard.TouchesRunningApp(i.Path));
         m.TotalBytes = m.Items.Sum(i => i.Size);
         m.FileCount = m.Items.Sum(i => i.FileCount);
         m.Items.Sort((a, b) => b.Size.CompareTo(a.Size));
         return m;
+    }
+
+    /// <summary>Yeri kişisel ya da korunan bir klasörse false; yalnızca alışılmadıksa kategori "Dikkat"e çekilir.</summary>
+    private static bool IsUsableLocation(string path, JunkMeasurement m)
+    {
+        switch (SafetyGuard.CheckTempFolder(path))
+        {
+            case TempLocation.Refused:
+                m.Note = Loc.F("TEMP ayarı kişisel ya da korunan bir klasörü gösteriyor; güvenlik için temizlenmez: {0}", path);
+                return false;
+            case TempLocation.Unusual:
+                m.Risk = RiskLevel.Caution;
+                m.Note = Loc.F("TEMP ayarı alışılmadık bir klasörü gösteriyor. İçinde kişisel dosya olmadığından emin olun: {0}", path);
+                return true;
+            default:
+                return true;
+        }
     }
 
     private static void CollectItems(JunkTarget target, string path, JunkMeasurement m, HashSet<string> seen, CancellationToken ct)
@@ -80,7 +118,7 @@ public static class JunkScanner
             {
                 var (size, files, denied, newest) = MeasureDirectory(path, ct);
                 m.HadAccessDenied |= denied;
-                if (newest < cutoff) m.Items.Add(new JunkItem(path, size, files, true, target.MinAgeDays));
+                if (newest < cutoff && !(denied && target.MinAgeDays > 0)) m.Items.Add(new JunkItem(path, size, files, true, target.MinAgeDays));
             }
             return;
         }
@@ -90,7 +128,7 @@ public static class JunkScanner
         // Belirli dosya desenleri: yalnızca eşleşen dosyalar.
         if (target.FilePatterns is { Length: > 0 } patterns)
         {
-            var opts = target.Recursive ? Deep : TopLevel;
+            var opts = target.Recursive ? Deep : TopLevelStrict;
             var e = new FileSystemEnumerable<JunkItem>(path,
                 (ref FileSystemEntry x) => new JunkItem(x.ToFullPath(), x.Length, 1, false, target.MinAgeDays), opts)
             {
@@ -111,12 +149,12 @@ public static class JunkScanner
         var top = new FileSystemEnumerable<(string Path, bool IsDir, long Len, DateTime Write, bool Reparse)>(path,
             (ref FileSystemEntry x) => (x.ToFullPath(), x.IsDirectory, x.Length, x.LastWriteTimeUtc.UtcDateTime,
                 (x.Attributes & FileAttributes.ReparsePoint) != 0),
-            TopLevel);
+            TopLevelStrict);
 
         foreach (var entry in top)
         {
             ct.ThrowIfCancellationRequested();
-            if (entry.Write >= cutoff) continue;
+            if (entry.Write >= cutoff || ScanExclusions.Touches(entry.Path)) continue;
             if (!seen.Add(entry.Path)) continue;
 
             if (entry.IsDir)
@@ -130,7 +168,8 @@ public static class JunkScanner
                 var (size, files, denied, newest) = MeasureDirectory(entry.Path, ct);
                 m.HadAccessDenied |= denied;
                 // Klasörün kendi tarihi derindeki değişiklikleri göstermez: içinde yeni bir şey varsa hâlâ kullanılıyordur.
-                if (newest >= cutoff) continue;
+                // Okunamayan bir alt klasör varsa bu bilinemez; öğe yine korunur.
+                if (newest >= cutoff || denied && target.MinAgeDays > 0) continue;
                 m.Items.Add(new JunkItem(entry.Path, size, files, true, target.MinAgeDays));
             }
             else
@@ -140,7 +179,7 @@ public static class JunkScanner
         }
     }
 
-    /// <summary>Öğe taramadan sonra değişti mi? Yaş sınırı olan öğeler silinmeden hemen önce buna bakılır.</summary>
+    /// <summary>Öğe taramadan sonra değişti mi ya da artık tam okunamıyor mu? Yaş sınırı olan öğeler silinmeden hemen önce buna bakılır.</summary>
     internal static bool ChangedSinceScan(JunkItem item, CancellationToken ct)
     {
         if (item.MinAgeDays <= 0) return false;
@@ -149,30 +188,49 @@ public static class JunkScanner
         if (!info.Exists) return false;
         if (info.LastWriteTimeUtc >= cutoff) return true;
         // Bağlantının hedefine bakılmaz: yalnızca bağlantının kendisi silinir.
-        return item.IsDirectory && (info.Attributes & FileAttributes.ReparsePoint) == 0
-            && MeasureDirectory(item.Path, ct).Newest >= cutoff;
+        if (!item.IsDirectory || (info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+        var (_, _, denied, newest) = MeasureDirectory(item.Path, ct);
+        return denied || newest >= cutoff;
     }
 
-    /// <summary>Klasörün boyutu, dosya sayısı ve içindeki (alt klasörler dahil) en son değişiklik (UTC).</summary>
+    /// <summary>
+    /// Klasörün boyutu, dosya sayısı ve içindeki (alt klasörler dahil) en son değişiklik (UTC).
+    /// Denied: bir bölümü okunamadı, yani boyut ve tarih eksik olabilir.
+    /// </summary>
     internal static (long Size, long Files, bool Denied, DateTime Newest) MeasureDirectory(string path, CancellationToken ct)
     {
         long size = 0, files = 0;
         var newest = DateTime.MinValue;
         try
         {
-            var e = new FileSystemEnumerable<(bool IsDir, long Len, DateTime Write)>(path,
-                (ref FileSystemEntry x) => (x.IsDirectory, x.Length, x.LastWriteTimeUtc.UtcDateTime), Deep);
-            foreach (var (isDir, len, write) in e)
+            using var e = new TreeWalker(path);
+            while (e.MoveNext())
             {
+                var (counts, len, write) = e.Current;
                 if (write > newest) newest = write;
-                if (isDir) continue;
+                if (!counts) continue;
                 size += len;
                 if ((++files & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
             }
-            return (size, files, false, newest);
+            return (size, files, e.Incomplete, newest);
         }
-        catch (UnauthorizedAccessException) { return (size, files, true, newest); }
-        catch (IOException) { return (size, files, false, newest); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return (size, files, true, newest); }
+    }
+
+    /// <summary>Bir alt klasör okunamazsa atlayıp devam eder ama bunu unutmaz.</summary>
+    private sealed class TreeWalker(string path) : FileSystemEnumerator<(bool Counts, long Length, DateTime Write)>(path, Options)
+    {
+        private static readonly EnumerationOptions Options = new() { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = 0 };
+
+        public bool Incomplete { get; private set; }
+
+        protected override bool ContinueOnError(int error) => Incomplete = true;
+
+        // Junction/symlink içine girme: başka yerdeki veriyi saymayalım.
+        protected override bool ShouldRecurseIntoEntry(ref FileSystemEntry entry) => (entry.Attributes & FileAttributes.ReparsePoint) == 0;
+
+        protected override (bool, long, DateTime) TransformEntry(ref FileSystemEntry entry) =>
+            (!entry.IsDirectory && (entry.Attributes & FileAttributes.ReparsePoint) == 0, entry.Length, entry.LastWriteTimeUtc.UtcDateTime);
     }
 
     /// <summary>
@@ -218,7 +276,7 @@ public static class JunkScanner
             pattern = pattern.Replace("{STEAM}", steam);
         }
         if (pattern.Contains("{DOWNLOADS}"))
-            pattern = pattern.Replace("{DOWNLOADS}", GetDownloadsPath());
+            pattern = pattern.Replace("{DOWNLOADS}", KnownFolders.Downloads);
         return pattern;
     }
 
@@ -233,18 +291,5 @@ public static class JunkScanner
             return Directory.Exists(p) ? p : null;
         }
         catch { return null; }
-    }
-
-    private static string GetDownloadsPath()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders");
-            if (key?.GetValue("{374DE290-123F-4565-9164-39C4925E467B}", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string p
-                && !string.IsNullOrWhiteSpace(p))
-                return Environment.ExpandEnvironmentVariables(p);
-        }
-        catch { }
-        return Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     }
 }

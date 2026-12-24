@@ -34,6 +34,12 @@ public sealed record JunkTarget(string PathPattern)
 
     /// <summary>true ise klasörün içi değil, klasörün/dosyanın kendisi silinir.</summary>
     public bool DeleteSelf { get; init; }
+
+    /// <summary>Yeri kullanıcının değiştirebildiği bir ayardan gelir (TEMP): önce kişisel bir klasör olmadığına bakılır.</summary>
+    public bool CheckLocation { get; init; }
+
+    /// <summary>Hedef İndirilenler klasörüdür; diğer kategoriler oraya dokunamaz.</summary>
+    public bool AllowDownloads { get; init; }
 }
 
 public sealed class JunkCategory
@@ -46,6 +52,15 @@ public sealed class JunkCategory
     public bool RequiresAdmin { get; init; }
     public JunkKind Kind { get; init; } = JunkKind.Paths;
     public IReadOnlyList<JunkTarget> Targets { get; init; } = [];
+
+    /// <summary>Temizlik onayında ayrıca gösterilen uyarı.</summary>
+    public string? Warning { get; init; }
+
+    /// <summary>Temizlik sürerken durdurulup sonra yeniden başlatılan Windows servisleri.</summary>
+    public IReadOnlyList<string> StopServices { get; init; } = [];
+
+    /// <summary>Kategori şu an temizlenemiyorsa nedenini döndürür (ör. yarım kalan güncelleme).</summary>
+    public Func<string?>? BlockedReason { get; init; }
 }
 
 /// <summary>Silinecek tek bir öğe (dosya ya da klasör).</summary>
@@ -61,13 +76,19 @@ public sealed class JunkMeasurement
 
     /// <summary>Erişim izni olmadığı için ölçülemeyen yer vardı.</summary>
     public bool HadAccessDenied { get; set; }
+
+    /// <summary>Klasörün alışılmadık bir yerde olması gibi, kullanıcının bilmesi gereken durum.</summary>
+    public string? Note { get; set; }
+
+    /// <summary>Kategorinin riski; klasörün yeri şüpheliyse her zaman <see cref="RiskLevel.Caution"/>.</summary>
+    public RiskLevel Risk { get; set; }
 }
 
 public enum DeleteMode
 {
     RecycleBin,
     Permanent,
-    /// <summary>Uygulamanın kendi karantinasına taşı (7 gün geri alınabilir).</summary>
+    /// <summary>Uygulamanın kendi karantinasına taşı (ayarlardaki süre boyunca geri alınabilir).</summary>
     Quarantine,
 }
 
@@ -77,7 +98,7 @@ public sealed class CleanResult
     public long DeletedItems { get; set; }
     public long FailedItems { get; set; }
 
-    /// <summary>Taramadan sonra değiştiği için dokunulmayan öğeler.</summary>
+    /// <summary>Taramadan sonra değiştiği, tam okunamadığı ya da hariç tutulduğu için dokunulmayan öğeler.</summary>
     public long SkippedItems { get; set; }
     public List<string> FailedPaths { get; } = [];
 }

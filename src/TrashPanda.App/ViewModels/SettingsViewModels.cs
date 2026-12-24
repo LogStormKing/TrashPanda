@@ -72,12 +72,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         Save();
     }
 
-    partial void OnQuarantineDaysChanged(double value) { if (!_loading) { Model.QuarantineDays = (int)Math.Round(value); Save(); WarnAboutExpiring(); } }
+    partial void OnQuarantineDaysChanged(double value) { if (!_loading) { Model.QuarantineDays = (int)Math.Round(value); Save(); _ = WarnAboutExpiringAsync(); } }
+
     /// <summary>Süre kısaltılınca eski öğeler sonraki açılışta silinir; önceden haber ver.</summary>
-    private void WarnAboutExpiring()
+    private async Task WarnAboutExpiringAsync()
     {
-        var cutoff = DateTime.Now.AddDays(-Model.QuarantineDays);
-        var expiring = QuarantineStore.GetAll().Count(e => e.AutoDeletes && e.QuarantinedAt < cutoff);
+        var days = Model.QuarantineDays;
+        var cutoff = DateTime.Now.AddDays(-days);
+        var expiring = await Task.Run(() => QuarantineStore.GetAll().Count(e => e.AutoDeletes && e.QuarantinedAt < cutoff));
+        if (days != Model.QuarantineDays) return; // bu sırada yeniden değişti
         Status = expiring > 0 ? Loc.F("Bu süreye göre karantinadaki {0} öğe, uygulama bir sonraki açılışında kalıcı silinecek.", expiring) : "";
     }
 
@@ -156,29 +159,47 @@ public sealed class DeletionRow(DeletionEntry e)
     public string FailedText => Entry.Failed > 0 ? Loc.F("{0} silinemedi", Entry.Failed) : "";
 }
 
-public sealed partial class DeletionLogViewModel : ObservableObject
+public sealed partial class DeletionLogViewModel : ObservableObject, IDisposable
 {
+    private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+    private bool _queued;
+    private int _loads;
+
     public DeletionLogViewModel()
     {
-        DeletionLog.Changed += (_, _) => System.Windows.Application.Current?.Dispatcher.BeginInvoke(Reload);
-        Reload();
+        DeletionLog.Changed += OnLogChanged;
+        _ = ReloadAsync();
     }
 
-    public ObservableCollection<DeletionRow> Rows { get; } = [];
+    public void Dispose() => DeletionLog.Changed -= OnLogChanged;
+
+    private void OnLogChanged(object? sender, EventArgs e) => _dispatcher.BeginInvoke(async () =>
+    {
+        // Yüzlerce dosya art arda silinirken günlük her seferinde yeniden okunmasın.
+        if (_queued) return;
+        _queued = true;
+        await Task.Delay(300);
+        _queued = false;
+        await ReloadAsync();
+    });
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRows))]
+    public partial IReadOnlyList<DeletionRow> Rows { get; set; } = [];
     public bool HasRows => Rows.Count > 0;
 
     [ObservableProperty] public partial string TotalText { get; set; } = "";
     [ObservableProperty] public partial string MonthText { get; set; } = "";
 
-    public void Reload()
+    private async Task ReloadAsync()
     {
-        var all = DeletionLog.ReadAll();
-        Rows.Clear();
-        foreach (var e in all.Take(2000)) Rows.Add(new DeletionRow(e));
+        var load = ++_loads;
+        var all = await Task.Run(DeletionLog.ReadAll);
+        if (load != _loads) return;
+        Rows = all.Take(2000).Select(e => new DeletionRow(e)).ToList();
         TotalText = SizeFormatter.Format(DeletionLog.FreedBytes(all));
         var since = DateTime.Now.AddDays(-30);
         MonthText = SizeFormatter.Format(DeletionLog.FreedBytes(all.Where(e => e.Time >= since)));
-        OnPropertyChanged(nameof(HasRows));
     }
 
     [RelayCommand]

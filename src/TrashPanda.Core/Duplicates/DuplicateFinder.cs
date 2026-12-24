@@ -2,10 +2,9 @@
 using System.Collections.Concurrent;
 using System.IO.Enumeration;
 using System.IO.Hashing;
-using System.Runtime.InteropServices;
 using TrashPanda.Core.Quarantine;
 using TrashPanda.Core.Scanning;
-using Microsoft.Win32.SafeHandles;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.Core.Duplicates;
 
@@ -29,7 +28,10 @@ public sealed class DuplicateOptions
     public required IReadOnlyList<string> Roots { get; init; }
     public long MinSize { get; init; } = 1024 * 1024;
 
-    /// <summary>Windows, Program Files, ProgramData ve AppData atlansın (oradaki kopyalar normaldir).</summary>
+    /// <summary>
+    /// Windows, Program Files, ProgramData ve AppData ile sürüm kontrolü, paket ve oyun klasörleri atlansın.
+    /// Oradaki kopyalar normaldir; silinirse proje ya da oyun bozulur.
+    /// </summary>
     public bool ExcludeSystem { get; init; } = true;
 }
 
@@ -74,8 +76,8 @@ public static class DuplicateFinder
             var e = new FileSystemEnumerable<DuplicateFile>(root,
                 (ref FileSystemEntry x) => new DuplicateFile(x.ToFullPath(), x.Length, x.LastWriteTimeUtc.LocalDateTime), enumOptions)
             {
-                ShouldRecursePredicate = (ref FileSystemEntry x) => !IsExcludedDir(x.ToFullPath(), excluded),
-                ShouldIncludePredicate = (ref FileSystemEntry x) => !x.IsDirectory && x.Length >= options.MinSize,
+                ShouldRecursePredicate = (ref FileSystemEntry x) => !IsExcludedDir(x.ToFullPath(), excluded, options.ExcludeSystem),
+                ShouldIncludePredicate = (ref FileSystemEntry x) => !x.IsDirectory && x.Length >= options.MinSize && SafePath.IsLiteral(x.ToFullPath()),
             };
 
             int i = 0;
@@ -215,34 +217,19 @@ public static class DuplicateFinder
 
     // ------------------------------------------------------------------ Sabit bağlantılar
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BY_HANDLE_FILE_INFORMATION
-    {
-        public uint FileAttributes;
-        public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime, LastAccessTime, LastWriteTime;
-        public uint VolumeSerialNumber, FileSizeHigh, FileSizeLow, NumberOfLinks, FileIndexHigh, FileIndexLow;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out BY_HANDLE_FILE_INFORMATION info);
-
     /// <summary>Aynı fiziksel dosyaya giden yolları (hard link) tek kayda indirir.</summary>
     private static List<DuplicateFile> RemoveHardLinks(List<DuplicateFile> files)
     {
-        var seen = new HashSet<(uint, uint, uint)>();
+        var seen = new HashSet<(uint, ulong)>();
         var result = new List<DuplicateFile>(files.Count);
         foreach (var f in files)
         {
             try
             {
                 using var h = File.OpenHandle(f.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                if (GetFileInformationByHandle(h, out var info))
-                {
-                    // Bağlantı sayısına bakılmaz: tek bağlantılı dosyaya da iki yoldan ulaşılabilir (iç içe seçilen
-                    // klasörler, subst, ağ paylaşımı). Kimliği 0 dönen ağ sürücüleri ayırt edilemez.
-                    if ((info.FileIndexHigh | info.FileIndexLow) != 0 && !seen.Add((info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow)))
-                        continue;
-                }
+                // Bağlantı sayısına bakılmaz: tek bağlantılı dosyaya da iki yoldan ulaşılabilir (iç içe seçilen
+                // klasörler, subst, ağ paylaşımı). Kimliği 0 dönen ağ sürücüleri ayırt edilemez.
+                if (FileIdentity.Read(h) is { Id: not 0 } id && !seen.Add((id.Volume, id.Id))) continue;
                 result.Add(f);
             }
             catch
@@ -254,6 +241,17 @@ public static class DuplicateFinder
     }
 
     // ------------------------------------------------------------------ Hariç klasörler
+
+    /// <summary>İçindeki dosyaları bir programın yönettiği klasörler: sürüm kontrolü, indirilen paketler, oyunlar.</summary>
+    private static readonly HashSet<string> ManagedFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".git", ".svn", ".hg", ".vs", "node_modules", ".venv", "venv", "site-packages", "__pycache__",
+        ".gradle", ".nuget", ".m2", ".cargo", ".rustup",
+        "SteamLibrary", "steamapps", "Epic Games", "Riot Games", "GOG Games", "XboxGames", "WindowsApps",
+    };
+
+    /// <summary>Klasör, bir programın yönettiği klasörlerden birinin içinde mi (ya da kendisi mi)?</summary>
+    internal static bool IsInManagedFolder(string folder) => folder.Split('\\').Any(ManagedFolders.Contains);
 
     private static string[] SystemFolders()
     {
@@ -270,11 +268,12 @@ public static class DuplicateFinder
         }.Where(p => !string.IsNullOrEmpty(p)).Select(p => p.TrimEnd('\\')).ToArray();
     }
 
-    private static bool IsExcludedDir(string path, string[] excluded)
+    private static bool IsExcludedDir(string path, string[] excluded, bool skipManaged)
     {
         var name = Path.GetFileName(path);
+        if (skipManaged && ManagedFolders.Contains(name)) return true;
         if (name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals(Loc.T("System Volume Information"), StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase) ||
             QuarantineStore.IsQuarantinePath(path) ||
             ScanExclusions.IsExcluded(path))
             return true;

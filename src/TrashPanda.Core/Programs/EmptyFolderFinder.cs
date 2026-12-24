@@ -1,5 +1,6 @@
 ﻿using TrashPanda.Core.Localization;
 using System.IO.Enumeration;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.Core.Programs;
 
@@ -78,7 +79,7 @@ public static class EmptyFolderFinder
             ct.ThrowIfCancellationRequested();
             if ((child.Attributes & FileAttributes.ReparsePoint) != 0) continue;
             if ((child.Attributes & FileAttributes.System) != 0) continue;
-            if (IsExcluded(child.Name)) continue;
+            if (IsExcluded(child.Name) || !SafePath.IsLiteral(child.FullName)) continue;
 
             if (IsEmptyTree(child.FullName, out int subfolders))
                 result.Add(new EmptyFolder(child.FullName, root.Label, subfolders, root.RequiresAdmin));
@@ -128,6 +129,7 @@ public static class EmptyFolderFinder
     /// <summary>Silmeden hemen önce klasörün hâlâ boş olduğunu doğrular ve siler.</summary>
     public static bool DeleteIfStillEmpty(string dir)
     {
+        if (!SafePath.IsLiteral(dir)) return false;
         if (!Directory.Exists(dir)) return true;
         if (!IsEmptyTree(dir, out _)) return false;
         try

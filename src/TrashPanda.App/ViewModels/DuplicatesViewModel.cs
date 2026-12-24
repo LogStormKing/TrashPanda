@@ -60,16 +60,28 @@ public sealed partial class DuplicateGroupViewModel : ObservableObject
     }
 }
 
+/// <summary>Kopya bulucunun ana pencereden kullandıkları.</summary>
+public interface IDuplicateHost
+{
+    /// <summary>Üstte seçili sürücüler.</summary>
+    IReadOnlyList<string> SelectedDriveRoots { get; }
+    /// <summary>Silinen dosyaları diğer sayfalardan da çıkarır.</summary>
+    void NotifyDeleted(IReadOnlyList<(string Path, long Size)> files, DeleteMode mode);
+}
+
 /// <summary>"Kopya Dosyalar" sekmesi.</summary>
 public sealed partial class DuplicatesViewModel : ObservableObject
 {
-    private readonly MainViewModel _main;
+    private readonly IDuplicateHost _main;
+    private readonly IDialogs _dialogs;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private DuplicateProgress? _progress;
+    private bool _selectingMany;
 
-    public DuplicatesViewModel(MainViewModel main)
+    public DuplicatesViewModel(IDuplicateHost main, IDialogs? dialogs = null)
     {
         _main = main;
+        _dialogs = dialogs ?? WindowDialogs.Instance;
         _timer.Tick += (_, _) =>
         {
             if (_progress is not { } p) return;
@@ -86,7 +98,7 @@ public sealed partial class DuplicatesViewModel : ObservableObject
     [ObservableProperty] public partial int MinSizeIndex { get; set; } = 1;
     [ObservableProperty] public partial bool ExcludeSystem { get; set; } = true;
 
-    /// <summary>0 = karantina, 1 = Çöp Kutusu, 2 = kalıcı sil.</summary>
+    public IReadOnlyList<DeleteModeOption> Modes { get; } = DeleteModeOption.CreateAll();
     [ObservableProperty] public partial int ModeIndex { get; set; }
 
     [ObservableProperty]
@@ -103,10 +115,14 @@ public sealed partial class DuplicatesViewModel : ObservableObject
     public int SelectedCount => Groups.Sum(g => g.Files.Count(f => f.IsSelected));
     public bool HasGroups => Groups.Count > 0;
 
+    /// <summary>Karantina süresi değişince silme yöntemindeki gün sayısını yeniler.</summary>
+    public void RefreshRetention() { foreach (var m in Modes) m.Refresh(); }
+
     private static readonly long[] MinSizes = [100 * 1024, 1024 * 1024, 10 * 1024 * 1024, 100 * 1024 * 1024];
 
     private void SelectionChanged()
     {
+        if (_selectingMany) return; // binlerce kutu birden değişirken toplam yalnızca sonunda hesaplanır
         OnPropertyChanged(nameof(SelectedBytes));
         OnPropertyChanged(nameof(SelectedCount));
     }
@@ -142,8 +158,7 @@ public sealed partial class DuplicatesViewModel : ObservableObject
         try
         {
             var groups = await Task.Run(() => DuplicateFinder.Find(options, progress, token), token);
-            foreach (var g in groups)
-                Groups.Add(new DuplicateGroupViewModel(g, SelectionChanged));
+            Load(groups);
 
             long wasted = groups.Sum(g => g.WastedBytes);
             SummaryText = groups.Count == 0
@@ -166,22 +181,39 @@ public sealed partial class DuplicatesViewModel : ObservableObject
         }
     }
 
-    /// <summary>Her grupta en eski dosyayı bırakıp diğerlerini seçer.</summary>
+    public void Load(IReadOnlyList<DuplicateGroup> groups)
+    {
+        Groups.Clear();
+        foreach (var g in groups)
+            Groups.Add(new DuplicateGroupViewModel(g, SelectionChanged));
+        SelectionChanged();
+        OnPropertyChanged(nameof(HasGroups));
+    }
+
+    /// <summary>Her grupta silinebilecek kopyaları seçer; en eskisi ve bir programın yönettiği dosyalar kalır.</summary>
     [RelayCommand]
     private void SmartSelect()
     {
-        foreach (var g in Groups)
-        {
-            var keep = g.Files.OrderBy(f => f.LastWriteTime).ThenBy(f => f.FullPath.Length).First();
-            foreach (var f in g.Files) f.IsSelected = !ReferenceEquals(f, keep);
-        }
+        var selection = new DuplicateSelection();
+        SelectMany(g => selection.Suggest([.. g.Files.Select(f => f.File)]));
     }
 
     [RelayCommand]
-    private void SelectNone()
+    private void SelectNone() => SelectMany(_ => []);
+
+    private void SelectMany(Func<DuplicateGroupViewModel, IReadOnlyCollection<DuplicateFile>> choose)
     {
-        foreach (var g in Groups)
-            foreach (var f in g.Files) f.IsSelected = false;
+        _selectingMany = true;
+        try
+        {
+            foreach (var g in Groups)
+            {
+                var chosen = choose(g);
+                foreach (var f in g.Files) f.IsSelected = chosen.Contains(f.File);
+            }
+        }
+        finally { _selectingMany = false; }
+        SelectionChanged();
     }
 
     [RelayCommand]
@@ -193,19 +225,26 @@ public sealed partial class DuplicatesViewModel : ObservableObject
 
         if (Groups.FirstOrDefault(g => g.AllSelected) is { } all)
         {
-            await Dialogs.InfoAsync(Loc.T("Her gruptan en az bir dosya kalmalı"),
+            await _dialogs.InfoAsync(Loc.T("Her gruptan en az bir dosya kalmalı"),
                 Loc.F("Bir grupta tüm kopyalar seçili:\n\n{0}\n\nDosyanın tamamen kaybolmaması için her gruptan en az birini seçimden çıkarın.", all.Files[0].Name));
             return;
         }
 
-        var protectedFile = selected.FirstOrDefault(f => SafetyGuard.GetProtectionReason(f.FullPath) is not null);
+        // Dosya sistemine bakar; çok sayıda dosyada pencereyi dondurmasın.
+        var (protectedFile, reason, managed) = await Task.Run(() =>
+        {
+            foreach (var f in selected)
+                if (SafetyGuard.GetProtectionReason(f.FullPath) is { } why) return (f, why, []);
+            var selection = new DuplicateSelection();
+            return ((DuplicateFileViewModel?)null, "", selected.Where(f => selection.ShouldKeep(f.File)).Select(f => f.FullPath).ToList());
+        });
         if (protectedFile is not null)
         {
-            await Dialogs.InfoAsync(Loc.T("Korunan dosya"), $"{protectedFile.FullPath}\n\n{SafetyGuard.GetProtectionReason(protectedFile.FullPath)}");
+            await _dialogs.InfoAsync(Loc.T("Korunan dosya"), $"{protectedFile.FullPath}\n\n{reason}");
             return;
         }
 
-        var mode = ModeIndex switch { 1 => DeleteMode.RecycleBin, 2 => DeleteMode.Permanent, _ => DeleteMode.Quarantine };
+        var mode = Modes[Math.Clamp(ModeIndex, 0, Modes.Count - 1)].Mode;
         long bytes = selected.Sum(f => f.Group.Size);
         var modeText = mode switch
         {
@@ -213,12 +252,19 @@ public sealed partial class DuplicatesViewModel : ObservableObject
             DeleteMode.RecycleBin => Loc.T("Geri Dönüşüm Kutusu'na gönderilecek"),
             _ => Loc.T("KALICI olarak silinecek (geri alınamaz)"),
         };
-        if (!await Dialogs.ConfirmAsync(Loc.T("Kopyaları sil"),
-                Loc.F("{0} kopya dosya ({1}) {2}.\n\nHer gruptan seçilmeyen dosyalar yerinde kalır.", SizeFormatter.Count(selected.Count), SizeFormatter.Format(bytes), modeText),
-                MainViewModel.ModeButtonText(mode), danger: mode == DeleteMode.Permanent))
+        var message = Loc.F("{0} kopya dosya ({1}) {2}.\n\nHer gruptan seçilmeyen dosyalar yerinde kalır.", SizeFormatter.Count(selected.Count), SizeFormatter.Format(bytes), modeText);
+        if (managed.Count > 0)
+            message += "\n\n⚠ " + Loc.F("{0} dosya bir projenin, oyunun ya da programın parçası; silinirse o program bozulabilir:", managed.Count) +
+                       "\n" + string.Join("\n", managed.Take(5)) + (managed.Count > 5 ? "\n…" : "");
+        if (!await _dialogs.ConfirmAsync(Loc.T("Kopyaları sil"), message, MainViewModel.ModeButtonText(mode), danger: managed.Count > 0 || mode == DeleteMode.Permanent) ||
+            IsBusy || IsRunning)
             return;
 
         IsBusy = true;
+        using var operation = RunningOperations.Begin(Loc.T("Kopya dosyalar siliniyor."));
+        // Kalacak kopyalar baştan belirlenir: silme sürerken bir kutunun işareti kaldırılsa bile son kopya silinmesin.
+        var keptFiles = selected.Select(f => f.Group).Distinct().ToDictionary(g => g, g => g.Files.Where(x => !x.IsSelected).Select(x => x.File).ToList());
+        var deleted = new List<(string Path, long Size)>();
         long freed = 0;
         int failed = 0, changed = 0;
         try
@@ -226,7 +272,7 @@ public sealed partial class DuplicatesViewModel : ObservableObject
             foreach (var f in selected)
             {
                 // Aramadan sonra dosya değişmiş ya da kalacak kopya kaybolmuş olabilir: o zaman bu bir kopya değildir.
-                var kept = f.Group.Files.Where(x => !x.IsSelected).Select(x => x.File).ToList();
+                var kept = keptFiles[f.Group];
                 if (!await Task.Run(() => DuplicateFinder.IsUnchanged(f.File) && kept.Any(DuplicateFinder.IsUnchanged)))
                 {
                     changed++;
@@ -238,9 +284,9 @@ public sealed partial class DuplicatesViewModel : ObservableObject
                 if (r.FailedItems == 0)
                 {
                     freed += r.FreedBytes;
+                    deleted.Add((path, size));
                     f.Group.Files.Remove(f);
                     f.Group.Refresh();
-                    _main.NotifyDeleted(path, false, r.FreedBytes);
                 }
                 else failed++;
             }
@@ -251,9 +297,9 @@ public sealed partial class DuplicatesViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+            if (deleted.Count > 0) _main.NotifyDeleted(deleted, mode);
             SelectionChanged();
             OnPropertyChanged(nameof(HasGroups));
-            if (mode == DeleteMode.Quarantine) _main.Quarantine.Reload();
         }
 
         SummaryText = (mode == DeleteMode.Quarantine ? Loc.F("{0} kopya karantinaya alındı.", SizeFormatter.Format(freed)) : Loc.F("{0} kopya silindi.", SizeFormatter.Format(freed))) +

@@ -16,7 +16,14 @@ public sealed class PhysicalDiskHealth
     public string MediaType { get; init; } = "";
     public string BusType { get; init; } = "";
     public HealthLevel Health { get; init; }
-    public string HealthText { get; init; } = "";
+    /// <summary>Rozetteki yazı. Rengi gibi genel değerlendirmeden gelir; Windows "sağlıklı" dese de disk arıza bildiriyor olabilir.</summary>
+    public string HealthText => Overall switch
+    {
+        HealthLevel.Good => Loc.T("Sağlıklı"),
+        HealthLevel.Warning => Loc.T("Uyarı"),
+        HealthLevel.Bad => Loc.T("Sağlıksız"),
+        _ => Loc.T("Bilinmiyor"),
+    };
     public string OperationalText { get; init; } = "";
     public List<string> DriveLetters { get; init; } = [];
 
@@ -112,13 +119,6 @@ public static class DiskHealth
                     14 => Loc.T("Sanal"), 12 => "SD", 13 => "MMC", _ => Loc.T("Diğer"),
                 },
                 Health = health,
-                HealthText = health switch
-                {
-                    HealthLevel.Good => Loc.T("Sağlıklı"),
-                    HealthLevel.Warning => Loc.T("Uyarı"),
-                    HealthLevel.Bad => Loc.T("Sağlıksız"),
-                    _ => Loc.T("Bilinmiyor"),
-                },
                 OperationalText = string.Join(", ", opStatus.Select(OperationalName)),
                 DriveLetters = letters.GetValueOrDefault(number) ?? [],
                 HasCounters = rc is not null || nvme is not null,
@@ -161,7 +161,7 @@ public static class DiskHealth
         _ => Loc.F("Durum {0}", s),
     };
 
-    private static void Evaluate(PhysicalDiskHealth d)
+    internal static void Evaluate(PhysicalDiskHealth d)
     {
         var level = d.Health;
 

@@ -27,11 +27,18 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Contains(SingleInstance.QuitArgument))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(await Task.Run(() => SingleInstance.QuitRunning(TimeSpan.FromSeconds(60))) ? 0 : 1);
+            return;
+        }
+
         // Dosya Gezgini: TrashPanda.exe --analyze "D:\Klasör"
         int i = Array.IndexOf(e.Args, ExplorerMenu.Argument);
         var analyze = i >= 0 && i + 1 < e.Args.Length ? PathArgument.Parse(e.Args[i + 1]) : null;
 
-        if (!SingleInstance.TryAcquire(waitForPrevious: e.Args.Contains(SingleInstance.RestartArgument)))
+        if (!SingleInstance.TryAcquire(e.Args.Contains(SingleInstance.RestartArgument) ? TimeSpan.FromSeconds(15) : TimeSpan.Zero))
         {
             if (!SingleInstance.Notify(analyze))
                 System.Windows.MessageBox.Show(Loc.T("TrashPanda zaten açık. Görev çubuğundan ya da sistem tepsisinden açabilirsiniz."),
@@ -44,11 +51,17 @@ public partial class App : Application
 
         var window = new MainWindow();
         window.Show();
-        SingleInstance.Listen(path => Dispatcher.BeginInvoke(async () =>
+        SingleInstance.Listen(request => Dispatcher.BeginInvoke(async () =>
         {
+            if (request.Quit)
+            {
+                await window.RequestExitAsync();
+                return;
+            }
             window.BringToFront();
-            if (path is not null) await window.AnalyzeAsync(path);
+            if (request.AnalyzePath is { } path) await window.AnalyzeAsync(path);
         }));
+        _ = Task.Run(() => ScheduledScan.UpgradeTask(Environment.ProcessPath ?? ""));
 
         if (analyze is not null) await window.AnalyzeAsync(analyze);
     }

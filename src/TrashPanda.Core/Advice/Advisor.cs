@@ -48,17 +48,19 @@ public static class Advisor
 {
     private const long GB = 1024L * 1024 * 1024;
 
-    public static List<Suggestion> Analyze(IReadOnlyList<ScanResult> results)
+    /// <param name="available">Taşınabilecek sürücüler; verilmezse bilgisayardaki sürücüler okunur.</param>
+    public static List<Suggestion> Analyze(IReadOnlyList<ScanResult> results, IReadOnlyList<DriveSummary>? available = null)
     {
         var list = new List<Suggestion>();
-        var drives = results.Select(r => r.Drive).ToList();
+        available ??= DriveService.GetDrives();
 
         foreach (var r in results)
         {
             var d = r.Drive;
             // Taşınabilecek hedef: en çok boş alanı olan başka bir yerel sürücü.
-            var other = DriveService.GetDrives()
-                .Where(x => x.Type == DriveType.Fixed && !x.RootPath.Equals(d.RootPath, StringComparison.OrdinalIgnoreCase))
+            // Tek bir klasör de taranmış olabilir (C:\Oyunlar): yol değil sürücü karşılaştırılır.
+            var other = available
+                .Where(x => x.Type == DriveType.Fixed && !x.Letter.Equals(DriveLetter(d), StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(x => x.FreeSpace)
                 .FirstOrDefault();
             bool tight = d.TotalSize > 0 && (double)d.FreeSpace / d.TotalSize < 0.20;
@@ -92,6 +94,9 @@ public static class Advisor
 
     private static string Fmt(long b) => SizeFormatter.Format(b);
 
+    /// <summary>Taranan yer bir klasör olsa da içinde durduğu sürücü ("C:").</summary>
+    private static string DriveLetter(DriveSummary d) => (Path.GetPathRoot(d.RootPath) ?? d.RootPath).TrimEnd('\\');
+
     // ------------------------------------------------------------------ Oyunlar
 
     private static void AddGameSuggestions(List<Suggestion> list, ScanResult r, bool tight, string? moveTo)
@@ -115,9 +120,9 @@ public static class Advisor
                     Title = Loc.F("{0} oyununu {1} sürücüsüne taşıyın", g.Name, moveTo),
                     Description = launcher switch
                     {
-                        "Steam" => Loc.F("{0} sürücüsü dolmak üzere. Steam'de oyuna sağ tıklayıp Özellikler > Yüklü Dosyalar > \"Kurulum klasörünü taşı\" ile {1} sürücüsündeki bir kütüphaneye taşıyabilirsiniz. Klasörü elle taşımayın; Steam bulamaz.", r.Drive.Letter, moveTo),
-                        "Epic Games" => Loc.F("{0} sürücüsü dolmak üzere. Epic Games'te doğrudan taşıma yok: oyunu kaldırıp {1} sürücüsüne yeniden kurun ya da klasörü taşıyıp Epic'te \"Yükle\" diyerek aynı klasörü gösterin (dosyaları doğrular, yeniden indirmez).", r.Drive.Letter, moveTo),
-                        _ => Loc.F("{0} sürücüsü dolmak üzere. Oyunu kendi başlatıcısından kaldırıp {1} sürücüsüne yeniden kurabilirsiniz.", r.Drive.Letter, moveTo),
+                        "Steam" => Loc.F("{0} sürücüsü dolmak üzere. Steam'de oyuna sağ tıklayıp Özellikler > Yüklü Dosyalar > \"Kurulum klasörünü taşı\" ile {1} sürücüsündeki bir kütüphaneye taşıyabilirsiniz. Klasörü elle taşımayın; Steam bulamaz.", DriveLetter(r.Drive), moveTo),
+                        "Epic Games" => Loc.F("{0} sürücüsü dolmak üzere. Epic Games'te doğrudan taşıma yok: oyunu kaldırıp {1} sürücüsüne yeniden kurun ya da klasörü taşıyıp Epic'te \"Yükle\" diyerek aynı klasörü gösterin (dosyaları doğrular, yeniden indirmez).", DriveLetter(r.Drive), moveTo),
+                        _ => Loc.F("{0} sürücüsü dolmak üzere. Oyunu kendi başlatıcısından kaldırıp {1} sürücüsüne yeniden kurabilirsiniz.", DriveLetter(r.Drive), moveTo),
                     },
                     EstimatedBytes = g.Size,
                     Path = g.FullPath,

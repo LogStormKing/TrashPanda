@@ -126,9 +126,8 @@ public partial class ProgramsViewModel : ObservableObject
         var p = (ProgramRowViewModel)o;
         if (KindFilter == 1 && p.IsStore) return false;
         if (KindFilter == 2 && !p.IsStore) return false;
-        if (string.IsNullOrWhiteSpace(SearchText)) return true;
-        return p.Name.Contains(SearchText, StringComparison.CurrentCultureIgnoreCase) ||
-               p.Publisher.Contains(SearchText, StringComparison.CurrentCultureIgnoreCase);
+        var q = SearchText.Trim();
+        return TextSearch.Matches(p.Name, q) || TextSearch.Matches(p.Publisher, q);
     }
 
     /// <summary>Tarama bittiğinde program boyutlarını gerçek klasör boyutlarıyla günceller.</summary>
@@ -252,6 +251,7 @@ public partial class ProgramsViewModel : ObservableObject
 
         IsBusy = true;
         BusyText = Loc.T("Boş klasörler siliniyor…");
+        using var operation = RunningOperations.Begin(BusyText);
         try
         {
             var paths = selected.Select(f => f.Path).ToList();
@@ -266,6 +266,7 @@ public partial class ProgramsViewModel : ObservableObject
             LoadEmptyFolders(fresh);
 
             IsBusy = false;
+            operation.Dispose();
             var msg = Loc.F("{0} boş klasör silindi.", paths.Count - failed.Count);
             if (failed.Count > 0)
                 msg += Loc.F("\n\n{0} klasör silinemedi (içine dosya girmiş, kullanımda ya da izin yok):\n", failed.Count) +

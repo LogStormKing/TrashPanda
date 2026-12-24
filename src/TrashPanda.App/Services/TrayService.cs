@@ -27,16 +27,22 @@ public sealed class TrayService : IDisposable
         _scan = scan;
         _window.Closing += (_, e) =>
         {
-            if (CloseToTray && !_exiting)
+            if (_exiting) return;
+            if (CloseToTray)
             {
                 e.Cancel = true;
                 _window.Hide();
                 Show();
                 Balloon(Loc.T("TrashPanda arka planda çalışıyor"), Loc.T("Simgeye çift tıklayarak açabilirsiniz."));
             }
+            else if (RunningOperations.Current is not null)
+            {
+                e.Cancel = true;
+                _window.Dispatcher.BeginInvoke(RequestExitAsync); // kapanan pencere soru açamaz
+            }
         };
         _watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
-        _watch.Tick += (_, _) => CheckFreeSpace();
+        _watch.Tick += (_, _) => _ = CheckFreeSpaceAsync();
         _watch.Start();
     }
 
@@ -55,7 +61,7 @@ public sealed class TrayService : IDisposable
         menu.Items.Add(Loc.T("TrashPanda'yı aç"), null, (_, _) => Restore());
         menu.Items.Add(Loc.T("Tara"), null, (_, _) => { Restore(); _scan(); });
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add(Loc.T("Çıkış"), null, (_, _) => Exit());
+        menu.Items.Add(Loc.T("Çıkış"), null, (_, _) => _ = RequestExitAsync());
 
         _icon = new WinForms.NotifyIcon
         {
@@ -82,7 +88,14 @@ public sealed class TrayService : IDisposable
         _window.Activate();
     }
 
-    private void Exit()
+    /// <summary>Uygulamayı kapatır; dosyalara dokunan bir işlem sürüyorsa önce sorar.</summary>
+    public async Task RequestExitAsync()
+    {
+        if (RunningOperations.Current is not null) Restore(); // soru gizli pencerenin arkasında kalmasın
+        if (await RunningOperations.MayExitAsync(WindowDialogs.Instance)) Exit();
+    }
+
+    public void Exit()
     {
         _exiting = true;
         Hide();
@@ -95,10 +108,11 @@ public sealed class TrayService : IDisposable
     }
 
     /// <summary>Sabit sürücülerde boş alan eşiğin altına inerse bir kez bildirim gösterir.</summary>
-    public void CheckFreeSpace()
+    public async Task CheckFreeSpaceAsync()
     {
         if (!WatchFreeSpace) return;
-        foreach (var d in DriveService.GetDrives().Where(d => d.Type == System.IO.DriveType.Fixed && d.TotalSize > 0))
+        var drives = await Task.Run(() => DriveService.GetDrives());
+        foreach (var d in drives.Where(d => d.Type == System.IO.DriveType.Fixed && d.TotalSize > 0))
         {
             double freePct = d.FreeSpace * 100.0 / d.TotalSize;
             if (freePct < WatchFreePercent)

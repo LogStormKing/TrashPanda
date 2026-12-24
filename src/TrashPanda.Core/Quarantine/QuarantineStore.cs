@@ -11,7 +11,10 @@ public sealed class QuarantineEntry
 
     /// <summary>Eski konumu; kaydı bulunamayan öğelerde boş.</summary>
     public required string OriginalPath { get; init; }
-    public long Size { get; init; }
+    [JsonInclude] public long Size { get; internal set; }
+
+    /// <summary>Kalıcı silme yarıda kaldı: içindekilerin bir kısmı artık yok. Silmeye başlamadan önce kayda yazılır.</summary>
+    [JsonInclude] public bool PartlyPurged { get; internal set; }
     public bool IsDirectory { get; init; }
     public DateTime QuarantinedAt { get; init; }
 
@@ -41,12 +44,10 @@ public static class QuarantineStore
     public static int RetentionDays { get; set; } = 7;
     private const string DriveFolderName = "TrashPanda.Karantina";
 
-    private static readonly Lock Gate = new();
-    private static readonly Dictionary<string, QuarantineVault> Vaults = new(StringComparer.OrdinalIgnoreCase);
-    private static bool _loaded;
-
-    private static string ProfileRoot =>
+    private static readonly string ProfileRoot =
         Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrashPanda", "Karantina");
+
+    private static readonly VaultRegistry Vaults = new(ProfileRoot, AutoDeletesRoot, ProbeDrives);
 
     /// <summary>Yol bir karantina klasörü mü ya da onun içinde mi? Taramadan gizlenir ve elle silinemez.</summary>
     public static bool IsQuarantinePath(string path) =>
@@ -69,49 +70,29 @@ public static class QuarantineStore
     private static bool AutoDeletesRoot(string root) =>
         root.Equals(ProfileRoot, StringComparison.OrdinalIgnoreCase) || DriveBus.IsInternal(root);
 
-    private static QuarantineVault VaultFor(string root)
-    {
-        if (!Vaults.TryGetValue(root, out var vault))
-            Vaults[root] = vault = new QuarantineVault(root, AutoDeletesRoot(root));
-        return vault;
-    }
-
-    private static List<QuarantineVault> AllVaults()
-    {
-        lock (Gate)
-        {
-            if (!_loaded)
-            {
-                _loaded = true;
-                VaultFor(ProfileRoot);
-                foreach (var root in DriveRoots()) VaultFor(root);
-            }
-            return [.. Vaults.Values];
-        }
-    }
-
-    /// <summary>Sürücülerdeki mevcut karantina klasörleri. Erişilemeyen ağ sürücüsü uzun süre bekletebilir; birkaç saniye sonra vazgeçilir.</summary>
-    private static List<string> DriveRoots()
+    /// <summary>
+    /// Sürücülerdeki karantina klasörleri. Erişilemeyen ağ sürücüsü uzun süre bekletebilir; birkaç saniye sonra vazgeçilir
+    /// ve o sürücü için "bilinmiyor" (null) döner.
+    /// </summary>
+    private static IReadOnlyList<(string Root, bool? Exists)> ProbeDrives()
     {
         var probes = DriveInfo.GetDrives()
             .Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Network)
             .Select(d => Path.Join(d.Name, DriveFolderName))
-            .Select(root => Task.Run(() => Directory.Exists(root) ? root : null))
+            .Select(root => (Root: root, Exists: Task.Run(() => Directory.Exists(root))))
             .ToArray();
-        Task.WhenAll(probes).Wait(TimeSpan.FromSeconds(5));
-        return probes.Where(p => p.IsCompletedSuccessfully).Select(p => p.Result).OfType<string>().ToList();
+        Task.WhenAll(probes.Select(p => p.Exists)).Wait(TimeSpan.FromSeconds(5));
+        return probes.Select(p => (p.Root, p.Exists.IsCompletedSuccessfully ? p.Exists.Result : (bool?)null)).ToList();
     }
+
+    /// <summary>Sürücülere yeniden bakar: sonradan takılan USB diskin karantinası da listelensin. Yavaş olabilir.</summary>
+    public static void RefreshDrives() => Vaults.Refresh();
 
     public static IReadOnlyList<QuarantineEntry> GetAll() =>
-        AllVaults().SelectMany(v => v.GetAll()).OrderByDescending(e => e.QuarantinedAt).ToList();
+        Vaults.All().SelectMany(v => v.GetAll()).OrderByDescending(e => e.QuarantinedAt).ToList();
 
     /// <summary>Öğeyi karantinaya taşır. Başarılıysa true.</summary>
-    public static bool Move(string path, long size, string source)
-    {
-        QuarantineVault vault;
-        lock (Gate) vault = VaultFor(RootFor(path));
-        return vault.Move(path, size, source);
-    }
+    public static bool Move(string path, long size, string source) => Vaults.For(RootFor(path)).Move(path, size, source);
 
     /// <summary>Öğeyi eski yerine geri taşır. Hata varsa açıklamasını döndürür.</summary>
     public static string? Restore(QuarantineEntry entry) => Owner(entry).Restore(entry);
@@ -119,9 +100,16 @@ public static class QuarantineStore
     /// <summary>Öğeleri karantinadan kalıcı olarak siler ve günlüğe yazar.</summary>
     public static (long Freed, int Failed) Purge(IReadOnlyList<QuarantineEntry> entries)
     {
-        var purged = entries.Where(e => Owner(e).Purge(e)).ToList();
+        long total = 0;
+        var purged = new List<QuarantineEntry>();
+        foreach (var e in entries)
+        {
+            if (!Owner(e).Purge(e, out var freed)) continue;
+            total += freed;
+            purged.Add(e);
+        }
         LogPurged(purged, entries.Count - purged.Count);
-        return (purged.Sum(e => e.Size), entries.Count - purged.Count);
+        return (total, entries.Count - purged.Count);
     }
 
     /// <summary>Çok öğe tek satırda özetlenir; tek öğenin yolu da yazılır.</summary>
@@ -136,18 +124,13 @@ public static class QuarantineStore
     });
 
     private static QuarantineVault Owner(QuarantineEntry entry) =>
-        AllVaults().FirstOrDefault(v => v.GetAll().Contains(entry)) ?? VaultForProfile();
+        Vaults.All().FirstOrDefault(v => v.GetAll().Contains(entry)) ?? Vaults.For(ProfileRoot);
 
-    private static QuarantineVault VaultForProfile()
-    {
-        lock (Gate) return VaultFor(ProfileRoot);
-    }
-
-    /// <summary>Saklama süresi dolan öğeleri kalıcı olarak siler. Silinen boyutu döndürür.</summary>
-    public static long PurgeExpired()
+    /// <summary>Verilen günden uzun süredir duran öğeleri kalıcı olarak siler. Silinen boyutu döndürür.</summary>
+    public static long PurgeExpired(int retentionDays)
     {
         var purged = new List<QuarantineEntry>();
-        var freed = AllVaults().Sum(v => v.PurgeExpired(DateTime.Now.AddDays(-RetentionDays), purged.Add));
+        var freed = Vaults.All().Sum(v => v.PurgeExpired(DateTime.Now.AddDays(-retentionDays), purged.Add));
         LogPurged(purged, failed: 0);
         return freed;
     }

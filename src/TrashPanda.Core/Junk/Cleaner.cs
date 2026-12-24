@@ -3,6 +3,8 @@ using TrashPanda.Core.Logging;
 using TrashPanda.Core.Native;
 using TrashPanda.Core.Quarantine;
 using TrashPanda.Core.Safety;
+using TrashPanda.Core.Scanning;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.Core.Junk;
 
@@ -10,8 +12,9 @@ namespace TrashPanda.Core.Junk;
 public static class Cleaner
 {
     /// <summary>Seçilen çöp kategorilerini temizler.</summary>
+    /// <param name="services">Kategorinin durdurulmasını istediği servisleri yönetir; verilmezse Windows servisleri.</param>
     public static CleanResult Clean(IEnumerable<JunkMeasurement> measurements, DeleteMode mode,
-        IProgress<string>? progress, CancellationToken ct)
+        IProgress<string>? progress, CancellationToken ct, IServiceControl? services = null)
     {
         var result = new CleanResult();
         foreach (var m in measurements)
@@ -41,13 +44,29 @@ public static class Cleaner
                 continue;
             }
 
+            if (m.Items.Count == 0) continue;
+            if (m.Category.BlockedReason?.Invoke() is not null)
+            {
+                result.SkippedItems += m.Items.Count;
+                continue;
+            }
+
             var part = new CleanResult();
+            using var pause = new ServicePause(m.Category.StopServices, services ?? new WindowsServices());
+            var allowDownloads = m.Category.Targets.Any(t => t.AllowDownloads);
+            var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 foreach (var item in m.Items)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (JunkScanner.ChangedSinceScan(item, ct))
+                    if (!pause.Ready || !CanClean(item.Path, allowDownloads, folders))
+                    {
+                        part.FailedItems++;
+                        part.FailedPaths.Add(item.Path);
+                        continue;
+                    }
+                    if (ScanExclusions.Touches(item.Path) || JunkScanner.ChangedSinceScan(item, ct))
                     {
                         result.SkippedItems++;
                         continue;
@@ -69,6 +88,15 @@ public static class Cleaner
             }
         }
         return result;
+    }
+
+    /// <summary>Liste taramadan geldiği halde silmeden önce yeniden bakılır: korunan bir yer hiçbir yoldan çöp sayılmasın.</summary>
+    /// <param name="folders">Üst klasörlerin gerçek yerleri; aynı klasördeki binlerce öğe için bir kez bulunur.</param>
+    private static bool CanClean(string path, bool allowDownloads, Dictionary<string, string> folders)
+    {
+        if (Path.GetDirectoryName(path) is not { } parent) return false;
+        if (!folders.TryGetValue(parent, out var real)) folders[parent] = real = RealPath.Follow(parent);
+        return SafetyGuard.CanClean(path, Path.Join(real, Path.GetFileName(path)), allowDownloads);
     }
 
     /// <summary>Tek bir dosya ya da klasörü siler. Ağaç ve listelerden elle silme için.</summary>
@@ -96,6 +124,17 @@ public static class Cleaner
 
     private static void Accumulate(CleanResult result, string path, long size, bool isDir, DeleteMode mode, string source, CancellationToken ct)
     {
+        if (!SafePath.IsLiteral(path))
+        {
+            result.FailedItems++;
+            result.FailedPaths.Add(path);
+            return;
+        }
+        if (!(isDir ? Directory.Exists(path) : File.Exists(path))) return; // zaten yok: silinmiş sayılmaz
+
+        // Karantina ve Çöp Kutusu yalnızca taşır; içeriği başka bir addan da ulaşılan dosya kalıcı silinse de yer açmaz.
+        if (mode == DeleteMode.Permanent) size = Math.Max(0, size - FileIdentity.SharedBytes(path, isDir, ct));
+
         try
         {
             if (mode == DeleteMode.Quarantine)

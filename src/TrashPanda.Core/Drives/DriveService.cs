@@ -32,32 +32,35 @@ public sealed record DriveSummary(
 
 public static class DriveService
 {
+    private static readonly TimeSpan NetworkTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Bilgisayardaki kullanıma hazır tüm sürücüleri döndürür.
     /// CD/DVD sürücüleri atlanır; ağ sürücüleri isteğe bağlıdır.
     /// </summary>
-    public static IReadOnlyList<DriveSummary> GetDrives(bool includeNetwork = false)
-    {
-        var list = new List<DriveSummary>();
-        foreach (var d in DriveInfo.GetDrives())
-        {
-            try
-            {
-                if (!d.IsReady) continue;
-                if (d.DriveType is DriveType.CDRom or DriveType.NoRootDirectory or DriveType.Unknown) continue;
-                if (d.DriveType == DriveType.Network && !includeNetwork) continue;
+    public static IReadOnlyList<DriveSummary> GetDrives(bool includeNetwork = false) => Collect(
+        DriveInfo.GetDrives()
+            .Where(d => d.DriveType is not (DriveType.CDRom or DriveType.NoRootDirectory or DriveType.Unknown))
+            .Select(d => (d.DriveType, (Func<DriveSummary?>)(() => Read(d)))),
+        includeNetwork, NetworkTimeout);
 
-                list.Add(new DriveSummary(
-                    d.RootDirectory.FullName,
-                    d.VolumeLabel,
-                    d.DriveFormat,
-                    d.DriveType,
-                    d.TotalSize,
-                    d.TotalFreeSpace));
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+    /// <summary>
+    /// Kopuk bir ağ sürücüsüne bakmak bile uzun sürer: istenmiyorsa hiç bakılmaz, isteniyorsa yanıtı sınırlı süre beklenir.
+    /// </summary>
+    internal static List<DriveSummary> Collect(IEnumerable<(DriveType Type, Func<DriveSummary?> Read)> drives, bool includeNetwork, TimeSpan networkTimeout)
+    {
+        var reads = drives.Where(d => includeNetwork || d.Type != DriveType.Network)
+            .Select(d => d.Type == DriveType.Network ? Task.Run(d.Read) : Task.FromResult(d.Read())).ToArray();
+        Task.WhenAll(reads).Wait(networkTimeout);
+        return reads.Where(r => r.IsCompletedSuccessfully).Select(r => r.Result).OfType<DriveSummary>().ToList();
+    }
+
+    private static DriveSummary? Read(DriveInfo d)
+    {
+        try
+        {
+            return d.IsReady ? new DriveSummary(d.RootDirectory.FullName, d.VolumeLabel, d.DriveFormat, d.DriveType, d.TotalSize, d.TotalFreeSpace) : null;
         }
-        return list;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 }

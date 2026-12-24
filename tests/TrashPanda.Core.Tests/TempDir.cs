@@ -17,6 +17,9 @@ public sealed class TempDir : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Path, recursive: true); } catch { }
+        // Önek (\\?\) olmadan Windows, sonu nokta ya da boşlukla biten test klasörlerini bulamaz.
+        // İçinde bağlantı (junction) varsa .NET ilk denemede içini siler ama hata verip klasörün kendisini bırakır; ikincisi onu da siler.
+        for (var i = 0; i < 2 && Directory.Exists(Path); i++)
+            try { Directory.Delete(@"\\?\" + Path, recursive: true); } catch { }
     }
 }

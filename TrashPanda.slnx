@@ -4,6 +4,7 @@
     <Project Path="src/TrashPanda.Core/TrashPanda.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/TrashPanda.App.Tests/TrashPanda.App.Tests.csproj" />
     <Project Path="tests/TrashPanda.Core.Tests/TrashPanda.Core.Tests.csproj" />
   </Folder>
 </Solution>

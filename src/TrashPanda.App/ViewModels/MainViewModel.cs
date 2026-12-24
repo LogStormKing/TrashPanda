@@ -17,29 +17,38 @@ using TrashPanda.Core.Util;
 
 namespace TrashPanda.App.ViewModels;
 
-public partial class MainViewModel : ObservableObject, IItemActions
+public partial class MainViewModel : ObservableObject, IItemActions, IDuplicateHost
 {
     private const int LargestCount = 500;
 
     private readonly Dictionary<DirNode, TreeNodeViewModel> _dirVms = new(ReferenceEqualityComparer.Instance);
-    private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _timer, _purgeTimer;
+    private Task _drivesLoaded = Task.CompletedTask;
+    private int _driveLoads;
+    private bool _reloadDrivesAfterScan;
 
     public MainViewModel()
     {
         IsAdmin = AdminHelper.IsAdministrator();
         ApplySettings();
-        Settings.Changed += (_, _) => ApplySettings();
-        Settings.DrivesChanged += (_, _) => LoadDrives();
+        Settings.DrivesChanged += (_, _) => ReloadDrives();
         Junk = new JunkViewModel(IsAdmin);
-        Junk.Cleaned += (_, _) => RefreshDriveSpace();
+        Junk.Cleaned += (_, _) => _ = RefreshDriveSpaceAsync();
         Programs = new ProgramsViewModel(IsAdmin);
         _ = Programs.RefreshAsync();
         Quarantine = new QuarantineViewModel();
-        Quarantine.Changed += (_, _) => RefreshDriveSpace();
-        Junk.QuarantineChanged += (_, _) => Quarantine.Reload();
+        Quarantine.Changed += (_, _) => _ = RefreshDriveSpaceAsync();
+        Junk.QuarantineChanged += (_, _) => _ = Quarantine.ReloadAsync();
         _ = Quarantine.StartupAsync();
         Duplicates = new DuplicatesViewModel(this);
-        Advice.SpaceChanged += (_, _) => RefreshDriveSpace();
+        Settings.Changed += (_, _) =>
+        {
+            ApplySettings();
+            Junk.RefreshRetention();
+            Duplicates.RefreshRetention();
+            Quarantine.RefreshRetention();
+        };
+        Advice.SpaceChanged += (_, _) => _ = RefreshDriveSpaceAsync();
         _ = Health.RefreshAsync();
         _ = History.ReloadAsync();
         HookHome();
@@ -52,7 +61,12 @@ public partial class MainViewModel : ObservableObject, IItemActions
             if (current is not null) CurrentPath = current;
         };
 
-        LoadDrives();
+        // Uygulama günlerce açık kalabilir; süresi dolanlar yalnızca açılışta silinseydi disk dolmaya devam ederdi.
+        _purgeTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+        _purgeTimer.Tick += (_, _) => _ = Quarantine.PurgeExpiredAsync();
+        _purgeTimer.Start();
+
+        ReloadDrives();
     }
 
     public bool IsAdmin { get; }
@@ -108,29 +122,39 @@ public partial class MainViewModel : ObservableObject, IItemActions
 
     // ------------------------------------------------------------------ Sürücüler
 
+    private void ReloadDrives() => _drivesLoaded = LoadDrivesAsync();
+
     [RelayCommand]
-    private void LoadDrives()
+    private async Task LoadDrivesAsync()
     {
-        if (IsScanning) return;
-        Drives.Clear();
         var s = Settings.Model;
-        foreach (var d in DriveService.GetDrives(s.IncludeNetwork))
+        bool network = s.IncludeNetwork, removable = s.IncludeRemovable;
+        var load = ++_driveLoads;
+        var found = await Task.Run(() => DriveService.GetDrives(network));
+        if (load != _driveLoads) return; // bu sırada daha yeni bir istek geldi
+        if (IsScanning)
         {
-            if (d.Type == DriveType.Removable && !s.IncludeRemovable) continue;
-            Drives.Add(new DriveItemViewModel(d));
+            _reloadDrivesAfterScan = true;
+            return;
         }
+        DriveItemViewModel.Merge(Drives, found.Where(d => removable || d.Type != DriveType.Removable).ToList());
     }
 
-    private void RefreshDriveSpace()
+    /// <summary>USB disk takıldı ya da çıkarıldı: sürücüleri ve üzerlerindeki karantinayı yeniler.</summary>
+    public Task OnDrivesChangedAsync()
     {
-        foreach (var d in Drives) d.RefreshSpace();
+        ReloadDrives();
+        return Quarantine.ReloadAsync(drivesChanged: true);
     }
+
+    private Task RefreshDriveSpaceAsync() => Task.WhenAll(Drives.ToList().Select(d => d.RefreshSpaceAsync()));
 
     [RelayCommand]
     private async Task RestartAsAdmin()
     {
-        if (!Shell.RestartAsAdmin())
-            await Dialogs.InfoAsync(Loc.T("Yönetici izni"), Loc.T("Yönetici izni verilmedi. Uygulama normal kullanıcı olarak çalışmaya devam ediyor."));
+        if (!await RunningOperations.MayExitAsync(WindowDialogs.Instance)) return;
+        if (Shell.StartAsAdmin()) Tray?.Exit();
+        else await Dialogs.InfoAsync(Loc.T("Yönetici izni"), Loc.T("Yönetici izni verilmedi. Uygulama normal kullanıcı olarak çalışmaya devam ediyor."));
     }
 
     // ------------------------------------------------------------------ Tarama
@@ -140,6 +164,7 @@ public partial class MainViewModel : ObservableObject, IItemActions
     [RelayCommand(CanExecute = nameof(CanScan), IncludeCancelCommand = true)]
     private async Task ScanAsync(CancellationToken token)
     {
+        await _drivesLoaded;
         var selected = Drives.Where(d => d.IsSelected).ToList();
         if (selected.Count == 0)
         {
@@ -149,7 +174,7 @@ public partial class MainViewModel : ObservableObject, IItemActions
 
         IsScanning = true;
         ClearResults();
-        RefreshDriveSpace(); // geçmişe açılıştaki değil, şu anki doluluk yazılsın
+        await RefreshDriveSpaceAsync(); // geçmişe açılıştaki değil, şu anki doluluk yazılsın
         foreach (var d in Drives)
         {
             d.Result = null;
@@ -161,23 +186,24 @@ public partial class MainViewModel : ObservableObject, IItemActions
 
         var started = DateTime.Now;
         var scanner = new DriveScanner(topFileCount: LargestCount);
+        var cleanVersion = Junk.CleanVersion;
         var junkTask = Task.Run(() => JunkScanner.MeasureAll(JunkCatalog.All, token), token);
 
         try
         {
             // Tüm sürücüler aynı anda taranır.
             await Task.WhenAll(selected.Select(d => ScanDriveAsync(d, scanner, token)));
-            var junk = await junkTask;
+            IReadOnlyList<JunkMeasurement> junk = await junkTask;
 
             var results = selected.Where(d => d.Result is not null).Select(d => d.Result!).ToList();
             BuildResults(results);
-            Junk.Load(junk);
+            junk = await Junk.LoadScannedAsync(junk, cleanVersion);
             Programs.SetSizeLookup(path => FindDirNode(path)?.Size);
 
             // Faz 3: öneriler ve geçmiş kaydı
             _lastResults = results;
             _lastJunkBytes = junk.Sum(m => m.TotalBytes);
-            Advice.Load(results);
+            await Advice.LoadAsync(results);
             foreach (var d in selected.Where(d => d.Result is not null))
                 d.TopContents = string.Join(" · ", FileTypeCatalog.Summarize(d.Result!.Extensions).Take(2)
                     .Select(t => $"{t.Category} {SizeFormatter.Format(t.Bytes)}"));
@@ -210,6 +236,11 @@ public partial class MainViewModel : ObservableObject, IItemActions
             _timer.Stop();
             CurrentPath = "";
             IsScanning = false;
+            if (_reloadDrivesAfterScan)
+            {
+                _reloadDrivesAfterScan = false;
+                ReloadDrives();
+            }
         }
     }
 
@@ -370,11 +401,12 @@ public partial class MainViewModel : ObservableObject, IItemActions
         _ => Loc.T("Kalıcı olarak sil"),
     };
 
-    /// <summary>Kopya bulucu gibi modüllerin silme sonrası ağacı ve listeleri güncellemesi için.</summary>
-    public void NotifyDeleted(string path, bool isDir, long freed)
+    /// <summary>Kopya bulucunun sildiği dosyaları ağaçtan ve listelerden çıkarır.</summary>
+    public void NotifyDeleted(IReadOnlyList<(string Path, long Size)> files, DeleteMode mode)
     {
-        ApplyDeletion(path, isDir, fully: true, freed);
-        RefreshDriveSpace();
+        ApplyDeletions(files, isDir: false, fully: true);
+        _ = RefreshDriveSpaceAsync();
+        if (mode == DeleteMode.Quarantine) _ = Quarantine.ReloadAsync();
     }
 
     // ------------------------------------------------------------------ Klasör ağacı: seçili öğe ve "Bu nedir?"
@@ -453,7 +485,7 @@ public partial class MainViewModel : ObservableObject, IItemActions
     {
         if (!item.CanDelete || IsBusy) return;
 
-        var reason = SafetyGuard.GetProtectionReason(item.FullPath);
+        var reason = await Task.Run(() => SafetyGuard.GetProtectionReason(item.FullPath));
         if (reason is not null)
         {
             await Dialogs.InfoAsync(Loc.T("Bu öğe korunuyor"), reason);
@@ -461,27 +493,13 @@ public partial class MainViewModel : ObservableObject, IItemActions
         }
 
         var name = Path.GetFileName(item.FullPath);
-        var kind = item.IsDirectory ? Loc.T("klasörü") : Loc.T("dosyası");
-        var message = mode switch
-        {
-            DeleteMode.Quarantine => Loc.F("\"{0}\" {1} ({2}) karantinaya alınacak.\n\n{3}\n\n", name, kind, SizeFormatter.Format(item.Size), item.FullPath) +
-                                     (QuarantineStore.AutoDeletesFor(item.FullPath)
-                                         ? Loc.F("{0} gün boyunca 'Karantina' sekmesinden geri yüklenebilir; sonra otomatik silinir.", QuarantineStore.RetentionDays)
-                                         : Loc.T("'Karantina' sekmesinden geri yüklenebilir. Bu sürücüdeki öğeler otomatik silinmez.")),
-            DeleteMode.RecycleBin => Loc.F("\"{0}\" {1} ({2}) Geri Dönüşüm Kutusu'na gönderilecek.\n\n{3}\n\nNot: Çöp Kutusu boşaltılana kadar disk alanı açılmaz.", name, kind, SizeFormatter.Format(item.Size), item.FullPath),
-            _ => Loc.F("\"{0}\" {1} ({2}) KALICI olarak silinecek. Bu işlem geri alınamaz.\n\n{3}", name, kind, SizeFormatter.Format(item.Size), item.FullPath),
-        };
-
-        // "Elle silmeyin" denen öğelerde (ör. .git, Steam oyunları) neden silinmemesi gerektiği onayda da yazılır.
-        var keep = KnownItems.Describe(item.FullPath, item.IsDirectory) is { Verdict: Verdict.Keep } info ? info : null;
-        if (keep is not null)
-            message += $"\n\n⚠ {keep.VerdictText}: {keep.Title}. {keep.Description} {keep.Advice}".TrimEnd();
-
-        if (!await Dialogs.ConfirmAsync(Loc.T("Silmeyi onayla"), message, ModeButtonText(mode), danger: keep is not null || mode == DeleteMode.Permanent))
+        var prompt = DeletePrompt.For(item.FullPath, item.Size, item.IsDirectory, mode);
+        if (!await Dialogs.ConfirmAsync(Loc.T("Silmeyi onayla"), prompt.Message, ModeButtonText(mode), prompt.Danger) || IsBusy)
             return;
 
         IsBusy = true;
         StatusText = Loc.F("Siliniyor: {0}", item.FullPath);
+        using var operation = RunningOperations.Begin(StatusText);
         try
         {
             var path = item.FullPath;
@@ -490,16 +508,24 @@ public partial class MainViewModel : ObservableObject, IItemActions
             var result = await Task.Run(() => Cleaner.DeletePath(path, size, isDir, mode));
             bool fully = result.FailedItems == 0;
 
-            ApplyDeletion(path, isDir, fully, result.FreedBytes);
-            RefreshDriveSpace();
+            // Tamamen silinen öğe, yer açmasa da (başka adı olan dosya) listelerden kendi boyutuyla çıkar.
+            ApplyDeletions([(path, fully ? size : result.FreedBytes)], isDir, fully);
+            _ = RefreshDriveSpaceAsync();
 
-            if (mode == DeleteMode.Quarantine) Quarantine.Reload();
+            if (result is { DeletedItems: 0, FailedItems: 0 })
+            {
+                StatusText = Loc.F("{0} zaten yerinde değildi; listeden çıkarıldı.", name);
+                return;
+            }
+
+            if (mode == DeleteMode.Quarantine) _ = Quarantine.ReloadAsync();
             StatusText = fully
                 ? (mode == DeleteMode.Quarantine
                     ? Loc.F("{0} karantinaya alındı ({1}).", name, SizeFormatter.Format(result.FreedBytes))
                     : Loc.F("{0} silindi ({1}).", name, SizeFormatter.Format(result.FreedBytes)))
                 : Loc.F("{0} kısmen silindi.", name);
 
+            operation.Dispose();
             if (!fully)
                 await Dialogs.InfoAsync(Loc.T("Tamamen silinemedi"),
                     Loc.T("Bazı dosyalar kullanımda olduğu ya da izin olmadığı için silinemedi.\n\n") +
@@ -511,62 +537,48 @@ public partial class MainViewModel : ObservableObject, IItemActions
         }
     }
 
-    /// <summary>Silinen öğeyi ağaçtan ve listelerden çıkarır, boyutları günceller.</summary>
-    private void ApplyDeletion(string path, bool isDir, bool fully, long freed)
+    /// <summary>Silinen öğeleri ağaçtan ve listelerden çıkarır, boyutları günceller.</summary>
+    /// <param name="items">Yollar ve eksilen boyutlar (tamamen silindiyse öğenin boyutu).</param>
+    private void ApplyDeletions(IReadOnlyList<(string Path, long Bytes)> items, bool isDir, bool fully)
     {
-        TreeNodeViewModel? refreshFrom = null;
-
-        if (isDir)
-        {
-            var node = FindDirNode(path);
-            if (node?.Parent is { } parent)
-            {
-                if (fully)
-                {
-                    parent.SubtractFromAncestors(node.Size, node.FileCount);
-                    parent.RemoveChild(node);
-                    if (_dirVms.Remove(node, out var vm))
-                        vm.Parent?.Children.Remove(vm);
-                }
-                else
-                {
-                    node.SubtractFromAncestors(freed, 0);
-                }
-                refreshFrom = FindNearestVm(fully ? parent : node);
-            }
-        }
-        else
-        {
-            var dirNode = FindDirNode(Path.GetDirectoryName(path) ?? "");
-            if (dirNode is not null)
-            {
-                if (fully) dirNode.RemoveDirectFile(freed);
-                else dirNode.SubtractFromAncestors(freed, 0);
-
-                if (fully && _dirVms.TryGetValue(dirNode, out var dirVm))
-                    dirVm.RemoveFileChild(path);
-                refreshFrom = FindNearestVm(dirNode);
-            }
-        }
-
-        refreshFrom?.RefreshUpwards();
+        var refresh = new HashSet<TreeNodeViewModel>();
+        foreach (var (path, bytes) in items)
+            if (RemoveFromTree(path, bytes, isDir, fully) is { } vm) refresh.Add(vm);
+        foreach (var vm in refresh) vm.RefreshUpwards();
         MapVersion++;
         OnPropertyChanged(nameof(MapTitle));
 
         if (fully)
         {
-            var prefix = path.TrimEnd('\\') + "\\";
-            foreach (var row in LargestFiles.Where(f =>
-                         string.Equals(f.FullPath, path, StringComparison.OrdinalIgnoreCase) ||
-                         f.FullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
-                LargestFiles.Remove(row);
-
-            foreach (var row in LargestFolders.Where(f =>
-                         string.Equals(f.FullPath, path, StringComparison.OrdinalIgnoreCase) ||
-                         f.FullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
-                LargestFolders.Remove(row);
+            var deleted = items.Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var prefixes = isDir ? items.Select(i => i.Path.TrimEnd('\\') + '\\').ToList() : [];
+            bool Gone(string path) => deleted.Contains(path) || prefixes.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+            foreach (var row in LargestFiles.Where(f => Gone(f.FullPath)).ToList()) LargestFiles.Remove(row);
+            foreach (var row in LargestFolders.Where(f => Gone(f.FullPath)).ToList()) LargestFolders.Remove(row);
         }
         foreach (var row in LargestFolders) row.Refresh();
+    }
+
+    /// <returns>Boyutu yenilenmesi gereken en yakın ağaç satırı.</returns>
+    private TreeNodeViewModel? RemoveFromTree(string path, long bytes, bool isDir, bool fully)
+    {
+        if (FindDirNode(isDir ? path : Path.GetDirectoryName(path) ?? "") is not { } node) return null;
+        if (!fully)
+        {
+            node.SubtractFromAncestors(bytes, 0);
+            return FindNearestVm(node);
+        }
+        if (!isDir)
+        {
+            node.RemoveDirectFile(bytes);
+            if (_dirVms.TryGetValue(node, out var dirVm)) dirVm.RemoveFileChild(path);
+            return FindNearestVm(node);
+        }
+        if (node.Parent is not { } parent) return null;
+        parent.SubtractFromAncestors(node.Size, node.FileCount);
+        parent.RemoveChild(node);
+        if (_dirVms.Remove(node, out var vm)) vm.Parent?.Children.Remove(vm);
+        return FindNearestVm(parent);
     }
 
     private TreeNodeViewModel? FindNearestVm(DirNode? node)

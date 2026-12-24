@@ -42,8 +42,7 @@ public static class MftScanner
         // 1) $MFT'nin kendi kaydından (0) MFT'nin diskteki parçalarını bul.
         var record0 = new byte[recordSize];
         Native.Read(volume, vd.MftStartLcn * cluster, record0, recordSize);
-        if (!ApplyFixup(record0)) throw new InvalidDataException(Loc.T("MFT kaydı 0 okunamadı."));
-        var extents = ReadMftExtents(record0);
+        var extents = ExtentsOf(record0);
         long extentBytes = extents.Sum(e => e.Count) * cluster;
         if (extentBytes < vd.MftValidDataLength) throw new InvalidDataException(Loc.T("MFT parçaları eksik (öznitelik listesi)."));
 
@@ -81,6 +80,21 @@ public static class MftScanner
 
         progress.CurrentPath = Loc.F("{0} klasör ağacı oluşturuluyor…", drive.Letter);
         return BuildResult(drive, t, topFileCount, progress, sw, ct);
+    }
+
+    /// <summary>Diskten okunmuş kayıtlardan sonucu üretir.</summary>
+    internal static ScanResult FromRecords(DriveSummary drive, IReadOnlyList<byte[]> records, int topFileCount)
+    {
+        var t = new Tables(records.Count);
+        for (int i = 0; i < records.Count; i++) ParseRecord(records[i], i, t);
+        return BuildResult(drive, t, topFileCount, new ScanProgress(), Stopwatch.StartNew(), CancellationToken.None);
+    }
+
+    /// <summary>MFT'nin kendi kaydından diskteki parçaları.</summary>
+    internal static List<(long Lcn, long Count)> ExtentsOf(byte[] record0)
+    {
+        if (!ApplyFixup(record0)) throw new InvalidDataException(Loc.T("MFT kaydı 0 okunamadı."));
+        return ReadMftExtents(record0);
     }
 
     // ------------------------------------------------------------------ Kayıt ayrıştırma

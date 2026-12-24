@@ -25,4 +25,14 @@ public static class ScanExclusions
                 return true;
         return false;
     }
+
+    /// <summary>Yol hariç tutulan bir klasörün içinde mi ya da onu içeriyor mu? Silinirse hariç tutulan klasör etkilenir.</summary>
+    public static bool Touches(string path) => IsUnderExcluded(path) || ExcludedInside(path) is not null;
+
+    /// <summary>Bu klasörün içindeki, hariç tutulan ilk klasör; yoksa null.</summary>
+    public static string? ExcludedInside(string folder)
+    {
+        var prefix = Path.TrimEndingDirectorySeparator(folder) + '\\';
+        return _paths.FirstOrDefault(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+    }
 }

@@ -8,6 +8,7 @@ public class SafetyGuardTests
     private static string Local => F(Environment.SpecialFolder.LocalApplicationData);
     private static string AppData => Path.GetDirectoryName(Local)!;
 
+    private static string Profile => F(Environment.SpecialFolder.UserProfile);
     private static string Users => Path.GetDirectoryName(F(Environment.SpecialFolder.UserProfile))!;
 
     public static TheoryData<string> Protected => new()
@@ -51,6 +52,21 @@ public class SafetyGuardTests
         @"D:\TrashPanda.Karantina\0123456789ab\a.txt",
         Path.Join(Local, "TrashPanda", "Karantina", "0123456789ab"),
         Path.Join(Local, "TrashPanda"),
+        Path.Join(Profile, "Downloads"),
+        F(Environment.SpecialFolder.MyPictures),
+        F(Environment.SpecialFolder.MyVideos),
+        F(Environment.SpecialFolder.MyMusic),
+        Path.Join(Profile, "OneDrive"),
+        Path.Join(Profile, "Saved Games"),
+        Path.Join(Profile, ".ssh"),
+        Path.Join(Profile, ".ssh", "id_ed25519"),
+        @"\\?\" + Path.Join(F(Environment.SpecialFolder.Windows), "System32", "kernel32.dll"),
+        @"\\.\" + Path.Join(F(Environment.SpecialFolder.Windows), "System32", "kernel32.dll"),
+        @"\\localhost\" + F(Environment.SpecialFolder.Windows).Replace(":", "$"),
+        @"\\127.0.0.1\" + F(Environment.SpecialFolder.Windows).Replace(":", "$") + @"\System32\kernel32.dll",
+        $@"\\{Environment.MachineName}\ADMIN$\System32\kernel32.dll",
+        Path.Join(Local, "Bir.", "a.txt"),
+        Path.Join(Local, "Bir "),
     };
 
     [Theory]
@@ -70,6 +86,10 @@ public class SafetyGuardTests
         @"D:\TrashPanda.Karantina-yedek",
         AppData + "2",
         @"D:\Oyunlar",
+        Path.Join(Profile, "Downloads", "kurulum.exe"),
+        Path.Join(F(Environment.SpecialFolder.MyPictures), "eski", "a.jpg"),
+        Path.Join(Local, ".gizli", "a.b.txt"),
+        @"\\sunucu-yok-1234\C$\Windows\a.txt",
     };
 
     [Theory]

@@ -35,7 +35,7 @@ public static class JunkCatalog
             {
                 Id = "user-temp", Group = "Windows", Name = Loc.T("Kullanıcı geçici dosyaları"),
                 Description = Loc.T("Programların çalışırken oluşturduğu ve çoğu zaman silmeyi unuttuğu geçici dosyalar (%TEMP%). Son 24 saatte değişenler korunur."),
-                Targets = [T("%TEMP%") with { MinAgeDays = 1 }],
+                Targets = [T("%TEMP%") with { MinAgeDays = 1, CheckLocation = true }],
             },
             new()
             {
@@ -49,6 +49,7 @@ public static class JunkCatalog
                 Id = "wu-cache", Group = "Windows", Name = Loc.T("Windows Update indirme önbelleği"),
                 Description = Loc.T("Zaten yüklenmiş güncellemelerin indirme dosyaları. Gerekirse Windows yeniden indirir."),
                 RequiresAdmin = true,
+                StopServices = ["wuauserv", "bits"], BlockedReason = WindowsUpdateState.BlockedReason,
                 Targets = [T(@"%WINDIR%\SoftwareDistribution\Download")],
             },
             new()
@@ -114,7 +115,8 @@ public static class JunkCatalog
             new()
             {
                 Id = "windows-old", Group = "Windows", Name = Loc.T("Windows.old (eski Windows kurulumu)"),
-                Description = Loc.T("Büyük Windows güncellemesinden sonra kalan eski sürüm. Silinirse önceki Windows sürümüne geri dönülemez."),
+                Description = Loc.T("Büyük Windows güncellemesinden sonra kalan eski sürüm. Silinirse önceki Windows sürümüne geri dönülemez. İçindeki Users klasöründe eski belge ve resimleriniz kalmış olabilir."),
+                Warning = Loc.T("Windows.old\\Users klasöründe eski kurulumdan kalan kişisel dosyalarınız olabilir. Silmeden önce o klasöre bakın."),
                 Risk = RiskLevel.Caution, RequiresAdmin = true,
                 Targets = [T(@"%SYSTEMDRIVE%\Windows.old") with { DeleteSelf = true }],
             },
@@ -278,7 +280,7 @@ public static class JunkCatalog
                 Id = "old-installers", Group = Loc.T("Kullanıcı"), Name = Loc.T("İndirilenler'deki eski kurulum dosyaları"),
                 Description = Loc.T("İndirilenler klasöründe 30 günden eski .exe / .msi kurulum dosyaları. Programlar zaten kuruluysa genelde gereksizdir."),
                 Risk = RiskLevel.Caution,
-                Targets = [T("{DOWNLOADS}") with { FilePatterns = ["*.exe", "*.msi", "*.msix"], Recursive = false, MinAgeDays = 30 }],
+                Targets = [T("{DOWNLOADS}") with { FilePatterns = ["*.exe", "*.msi", "*.msix"], Recursive = false, MinAgeDays = 30, AllowDownloads = true }],
             },
         ];
     }

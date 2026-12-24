@@ -10,6 +10,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>TrashPanda.App</RootNamespace>
     <AssemblyName>TrashPanda</AssemblyName>
+    <StartupObject>TrashPanda.App.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>TrashPanda</Product>
     <ApplicationIcon>trashpanda.ico</ApplicationIcon>
@@ -25,6 +26,10 @@
     <!-- Tepsi simgesi için WinForms kullanılıyor; WPF türleriyle çakışmasın. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TrashPanda.App.Tests" />
   </ItemGroup>
 
   <ItemGroup>

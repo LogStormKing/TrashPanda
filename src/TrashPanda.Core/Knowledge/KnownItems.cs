@@ -31,7 +31,8 @@ public sealed record ItemInfo(string Title, string Description, Verdict Verdict,
 /// <summary>Bilinen klasör ve dosyalar için açıklama veritabanı.</summary>
 public static class KnownItems
 {
-    private sealed record Rule(Func<string, string, bool, bool> Match, ItemInfo Info);
+    /// <param name="CoversContents">Açıklama, klasörün içindeki her şey için de geçerli mi (ör. .git)?</param>
+    private sealed record Rule(Func<string, string, bool, bool> Match, ItemInfo Info, bool CoversContents = false);
 
     private static readonly List<Rule> Rules = BuildRules();
 
@@ -47,6 +48,18 @@ public static class KnownItems
             if (rule.Match(path, name, isDirectory)) return rule.Info;
 
         return isDirectory ? null : DescribeByExtension(name);
+    }
+
+    /// <summary>
+    /// Öğenin kendisi ya da içinde durduğu klasör "Elle silmeyin" ise açıklaması; değilse null.
+    /// .git içindeki tek bir dosyayı silmek de projenin geçmişini bozar.
+    /// </summary>
+    public static ItemInfo? DescribeKeep(string fullPath, bool isDirectory)
+    {
+        if (Describe(fullPath, isDirectory) is { Verdict: Verdict.Keep } own) return own;
+        for (var dir = Path.GetDirectoryName(fullPath.TrimEnd('\\')); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+            if (Rules.FirstOrDefault(r => r.CoversContents && r.Match(dir, Path.GetFileName(dir), true)) is { } rule) return rule.Info;
+        return null;
     }
 
     // -------------------------------------------------------------- Kural yardımcıları
@@ -111,7 +124,7 @@ public static class KnownItems
                 Loc.T("Geri yükleme noktaları ve birim gölge kopyaları burada tutulur. Çok yer kaplayabilir."), K,
                 Loc.T("Boyutu 'Sistem Koruması' ayarlarından sınırlanabilir ya da eski geri yükleme noktaları silinebilir."))),
             DirName("Windows.old", new(Loc.T("Eski Windows kurulumu"),
-                Loc.T("Büyük güncellemeden sonra kalan önceki Windows. Silinirse önceki sürüme geri dönülemez."), C,
+                Loc.T("Büyük güncellemeden sonra kalan önceki Windows. Silinirse önceki sürüme geri dönülemez. İçindeki Users klasöründe eski kişisel dosyalarınız kalmış olabilir."), C,
                 Loc.T("'Çöp Dosyalar > Windows.old' (yönetici) ya da Windows Disk Temizleme ile kaldırın."))),
             DirName("TrashPanda.Karantina", new(Loc.T("TrashPanda karantinası"),
                 Loc.T("Bu uygulamanın karantinaya aldığı dosyalar. Ayarlardaki süre dolunca otomatik silinir; USB ve ağ sürücülerindekiler silinmez."), K, Loc.T("'Karantina' sekmesinden yönetin."))),
@@ -187,26 +200,28 @@ public static class KnownItems
             Contains(@"\steamapps\workshop", true, new(Loc.T("Steam Atölyesi içerikleri"), Loc.T("Abone olduğunuz modlar ve haritalar."), C,
                 Loc.T("Steam'den abonelikten çıkınca silinir."))),
             Contains(@"\steamapps\common", true, new(Loc.T("Steam oyunları"), Loc.T("Yüklü Steam oyunlarının dosyaları."), K,
-                Loc.T("Oyunu Steam'den ya da 'Programlar' sekmesinden kaldırın; klasörü elle silmeyin."))),
+                Loc.T("Oyunu Steam'den ya da 'Programlar' sekmesinden kaldırın; klasörü elle silmeyin."))) with { CoversContents = true },
             DirName("SteamLibrary", new(Loc.T("Steam kütüphanesi"), Loc.T("Steam oyunlarının yüklü olduğu kütüphane klasörü."), K,
-                Loc.T("Oyunları Steam üzerinden kaldırın."))),
+                Loc.T("Oyunları Steam üzerinden kaldırın."))) with { CoversContents = true },
             Contains(@"\Epic Games\", true, new(Loc.T("Epic Games oyunları"), Loc.T("Epic Games Launcher ile yüklenen oyunlar."), K,
-                Loc.T("Oyunları Epic Games Launcher'dan kaldırın."))),
+                Loc.T("Oyunları Epic Games Launcher'dan kaldırın."))) with { CoversContents = true },
             Contains(@"\Riot Games\", true, new(Loc.T("Riot Games oyunları"), Loc.T("Valorant, League of Legends gibi Riot oyunları."), K,
-                Loc.T("Riot Client ya da 'Programlar' sekmesinden kaldırın."))),
+                Loc.T("Riot Client ya da 'Programlar' sekmesinden kaldırın."))) with { CoversContents = true },
             DirName("XboxGames", new(Loc.T("Xbox / Game Pass oyunları"), Loc.T("Xbox uygulamasıyla yüklenen oyunlar."), K,
-                Loc.T("Xbox uygulamasından ya da 'Programlar' sekmesinden kaldırın."))),
+                Loc.T("Xbox uygulamasından ya da 'Programlar' sekmesinden kaldırın."))) with { CoversContents = true },
 
             // ---------------- Geliştirici klasörleri (her yerde)
             DirName("node_modules", new(Loc.T("node_modules (Node.js bağımlılıkları)"),
                 Loc.T("Bir JavaScript projesinin indirilmiş paketleri. 'npm install' ile yeniden oluşturulur."), D,
                 Loc.T("Üzerinde çalışmadığınız projelerde güvenle silinebilir."))),
-            DirName(".git", new(Loc.T("Git deposu"), Loc.T("Projenin tüm sürüm geçmişi."), K, Loc.T("Silinirse projenin geçmişi kaybolur."))),
+            DirName(".git", new(Loc.T("Git deposu"), Loc.T("Projenin tüm sürüm geçmişi."), K, Loc.T("Silinirse projenin geçmişi kaybolur."))) with { CoversContents = true },
             DirName("__pycache__", new(Loc.T("Python önbelleği"), Loc.T("Derlenmiş Python dosyaları. Otomatik yeniden oluşur."), D)),
             DirName(".venv", new(Loc.T("Python sanal ortamı"), Loc.T("Projenin Python paketleri. Yeniden oluşturulabilir."), C)),
             DirName("venv", new(Loc.T("Python sanal ortamı"), Loc.T("Projenin Python paketleri. Yeniden oluşturulabilir."), C)),
             DirName(".gradle", new(Loc.T("Gradle proje önbelleği"), Loc.T("Proje derleme önbelleği. Yeniden oluşturulur."), D)),
-            DirName("target", new(Loc.T("Derleme çıktısı (target)"), Loc.T("Rust/Java projesinin derleme çıktıları. Yeniden derlenerek oluşur."), C)),
+            // "target" sıradan bir klasör adı da olabilir: yalnızca yanında proje dosyası varsa derleme çıktısıdır.
+            new((p, n, isDir) => isDir && n.Equals("target", StringComparison.OrdinalIgnoreCase) &&
+                    new[] { "Cargo.toml", "pom.xml", "build.sbt" }.Any(f => File.Exists(Path.Join(Path.GetDirectoryName(p), f))), new(Loc.T("Derleme çıktısı (target)"), Loc.T("Rust/Java projesinin derleme çıktıları. Yeniden derlenerek oluşur."), C)),
         ];
     }
 
@@ -225,7 +240,9 @@ public static class KnownItems
             ".exe" or ".msi" or ".msix" => new(Loc.T("Program / kurulum dosyası"), Loc.T("Çalıştırılabilir dosya ya da kurulum paketi."), Verdict.Caution,
                 Loc.T("İndirilenler klasöründeyse ve program kuruluysa genelde silinebilir.")),
             ".dmp" => new(Loc.T("Çökme dökümü"), Loc.T("Program çöktüğünde oluşan bellek dökümü."), Verdict.Deletable),
-            ".log" or ".etl" => new(Loc.T("Günlük dosyası"), Loc.T("Programların yazdığı kayıt dosyası."), Verdict.Deletable),
+            ".etl" => new(Loc.T("Günlük dosyası"), Loc.T("Programların yazdığı kayıt dosyası."), Verdict.Deletable),
+            ".log" => new(Loc.T("Günlük dosyası"), Loc.T("Programların yazdığı kayıt dosyası. Bazı veritabanlarında .log dosyası verinin bir parçasıdır."), Verdict.Caution,
+                Loc.T("Hangi programa ait olduğunu bilmiyorsanız silmeyin; program açıkken hiç silmeyin.")),
             ".tmp" or ".temp" => new(Loc.T("Geçici dosya"), Loc.T("Programların geçici dosyası."), Verdict.Deletable),
             ".bak" or ".old" => new(Loc.T("Yedek dosya"), Loc.T("Eski bir dosyanın yedeği."), Verdict.Caution),
             ".safetensors" or ".gguf" or ".ckpt" or ".pt" or ".pth" or ".onnx" => new(Loc.T("Yapay zeka modeli"),
@@ -234,7 +251,7 @@ public static class KnownItems
             ".bag" or ".mcap" or ".db3" => new(Loc.T("ROS kayıt dosyası"), Loc.T("Robot/sensör verisi kaydı (ROS bag)."), Verdict.Personal),
             ".mp4" or ".mkv" or ".mov" or ".avi" => new("Video", Loc.T("Video dosyası."), Verdict.Personal),
             ".crdownload" or ".part" => new(Loc.T("Yarım kalmış indirme"), Loc.T("Tamamlanmamış bir tarayıcı indirmesi."), Verdict.Deletable),
-            _ => FileTypeCatalog.GetCategory(ext) == Loc.T("Oyun verisi")
+            _ => FileTypeCatalog.GetKey(ext) == "Oyun verisi"
                 ? new(Loc.T("Oyun verisi"), Loc.T("Bir oyunun veri dosyası."), Verdict.Keep, Loc.T("Oyunu kendi başlatıcısından kaldırın."))
                 : null,
         };

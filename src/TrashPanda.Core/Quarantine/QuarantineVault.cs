@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using TrashPanda.Core.Junk;
 using TrashPanda.Core.Localization;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.Core.Quarantine;
 
@@ -16,6 +17,7 @@ namespace TrashPanda.Core.Quarantine;
 public sealed class QuarantineVault
 {
     private const string LegacyManifest = "manifest.json";
+    private const string ProbeName = "~siliniyor";
     private const int IdLength = 12;
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -48,6 +50,7 @@ public sealed class QuarantineVault
         string? stored = null;
         try
         {
+            if (!SafePath.IsLiteral(path)) return false;
             path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             if (!string.Equals(NormalizeOriginal(path), path, StringComparison.OrdinalIgnoreCase)) return false;
             stored = StoredPathFor(id, Path.GetFileName(path));
@@ -116,25 +119,37 @@ public sealed class QuarantineVault
         return null;
     }
 
-    /// <summary>Öğeyi kalıcı olarak siler.</summary>
-    public bool Purge(QuarantineEntry entry)
+    /// <summary>Öğeyi kalıcı olarak siler. İçinde kullanımda olan bir dosya varsa hiçbirine dokunulmaz.</summary>
+    public bool Purge(QuarantineEntry entry) => Purge(entry, out _);
+
+    /// <param name="freed">Gerçekten açılan alan; başka yerden de bağlantısı olan dosyalar yer açmaz.</param>
+    public bool Purge(QuarantineEntry entry, out long freed)
     {
+        freed = 0;
         if (!IsSafe(entry)) return false;
         try
         {
             if (Exists(entry.StoredPath))
             {
+                long shared = FileIdentity.SharedBytes(entry.StoredPath, entry.IsDirectory, CancellationToken.None);
                 // Tür kayda değil diske göre belirlenir. Bağlantıların (junction) hedefine girilmez.
                 if ((File.GetAttributes(entry.StoredPath) & FileAttributes.Directory) != 0)
                 {
+                    if (!CanMove(entry.StoredPath)) return false; // kilitli dosya var: öğe bütün kalsın
+                    MarkPartlyPurged(entry, entry.Size);
                     Cleaner.DeleteDirectoryPermanent(entry.StoredPath);
-                    if (Directory.Exists(entry.StoredPath)) return false; // kilitli dosya kaldı
+                    if (Directory.Exists(entry.StoredPath))
+                    {
+                        MarkPartlyPurged(entry, JunkScanner.MeasureDirectory(entry.StoredPath, CancellationToken.None).Size);
+                        return false;
+                    }
                 }
                 else
                 {
                     File.SetAttributes(entry.StoredPath, FileAttributes.Normal);
                     File.Delete(entry.StoredPath);
                 }
+                freed = Math.Max(0, entry.Size - shared);
             }
         }
         catch
@@ -146,17 +161,42 @@ public sealed class QuarantineVault
         return true;
     }
 
+    /// <summary>Windows, içinde açık dosya olan klasörün adını değiştirtmez: silmeye başlamadan önce böyle denenir.</summary>
+    private static bool CanMove(string folder)
+    {
+        var probe = Path.Join(Path.GetDirectoryName(folder), ProbeName);
+        try
+        {
+            Directory.Move(folder, probe);
+            Directory.Move(probe, folder);
+            return true;
+        }
+        catch
+        {
+            if (!Directory.Exists(folder) && Directory.Exists(probe)) try { Directory.Move(probe, folder); } catch { }
+            return false;
+        }
+    }
+
+    /// <summary>Uygulama silme sırasında kapansa bile öğe sonradan bütünmüş gibi görünmesin.</summary>
+    private void MarkPartlyPurged(QuarantineEntry entry, long remaining)
+    {
+        entry.PartlyPurged = true;
+        entry.Size = remaining;
+        if (!entry.IsOrphan) WriteRecord(entry);
+    }
+
     /// <summary><paramref name="cutoff"/> tarihinden eski öğeleri siler. Silinen boyutu döndürür.</summary>
     public long PurgeExpired(DateTime cutoff, Action<QuarantineEntry>? purged = null)
     {
-        long freed = 0;
+        long total = 0;
         foreach (var e in GetAll().Where(e => e.AutoDeletes && e.QuarantinedAt < cutoff))
         {
-            if (!Purge(e)) continue;
-            freed += e.Size;
+            if (!Purge(e, out var freed)) continue;
+            total += freed;
             purged?.Invoke(e);
         }
-        return freed;
+        return total;
     }
 
     // ------------------------------------------------------------------ Yol güvenliği
@@ -285,12 +325,17 @@ public sealed class QuarantineVault
     private QuarantineEntry? Attach(QuarantineEntry record, string container)
     {
         if (NormalizeOriginal(record.OriginalPath) is not { } original) return null;
-        if (StoredPathFor(record.Id, Path.GetFileName(original)) is not { } stored || !Exists(stored)) return null;
+        if (StoredPathFor(record.Id, Path.GetFileName(original)) is not { } stored) return null;
+        // Uygulama tam silmeyi denerken kapandıysa öğe geçici adıyla kalmıştır.
+        var probe = Path.Join(container, ProbeName);
+        if (!Exists(stored) && Directory.Exists(probe)) Directory.Move(probe, stored);
+        if (!Exists(stored)) return null;
         return new QuarantineEntry
         {
             Id = record.Id,
             OriginalPath = original,
             Size = Math.Max(0, record.Size),
+            PartlyPurged = record.PartlyPurged,
             IsDirectory = Directory.Exists(stored),
             QuarantinedAt = record.QuarantinedAt == default ? Directory.GetCreationTime(container) : record.QuarantinedAt,
             Source = record.Source ?? "",

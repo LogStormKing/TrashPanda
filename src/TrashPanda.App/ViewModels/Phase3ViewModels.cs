@@ -28,10 +28,16 @@ public sealed partial class SuggestionViewModel(Suggestion s, AdviceViewModel ow
     public string GainText => (Model.EstimateIsRough ? "~" : "") + SizeFormatter.Format(Model.EstimatedBytes);
     public string AdminText => Model.NeedsAdmin ? Loc.T("Yönetici yetkisi gerekir") : "";
 
-    [ObservableProperty] public partial bool IsRunning { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAction))]
+    public partial bool IsRunning { get; set; }
+
     [ObservableProperty] public partial string Status { get; set; } = "";
 
     [RelayCommand] private Task Act() => owner.ActAsync(this);
+    /// <summary>Ayrı komut: ActCommand, başlattığı sıkıştırma bitene kadar kendini devre dışı bırakır.</summary>
+    [RelayCommand] private void Stop() => owner.Stop();
+    public bool ShowAction => HasAction && !IsRunning;
 
     [RelayCommand]
     private void CopyCommand()
@@ -42,8 +48,12 @@ public sealed partial class SuggestionViewModel(Suggestion s, AdviceViewModel ow
     }
 }
 
-public sealed partial class AdviceViewModel : ObservableObject
+/// <param name="compress">Klasörü sıkıştırır; verilmezse Windows'un compact aracı.</param>
+public sealed partial class AdviceViewModel(IDialogs? dialogs = null,
+    Func<string, IProgress<string>, CancellationToken, Task<Compressor.Result>>? compress = null) : ObservableObject
 {
+    private readonly IDialogs _dialogs = dialogs ?? WindowDialogs.Instance;
+    private readonly Func<string, IProgress<string>, CancellationToken, Task<Compressor.Result>> _compress = compress ?? Compressor.CompressAsync;
     private CancellationTokenSource? _cts;
 
     public ObservableCollection<SuggestionViewModel> Items { get; } = [];
@@ -55,10 +65,13 @@ public sealed partial class AdviceViewModel : ObservableObject
     /// <summary>Sıkıştırma bitince sürücü alanını yenilemek için.</summary>
     public event EventHandler? SpaceChanged;
 
-    public void Load(IReadOnlyList<ScanResult> results)
+    public void Stop() => _cts?.Cancel();
+
+    public async Task LoadAsync(IReadOnlyList<ScanResult> results)
     {
+        var suggestions = await Task.Run(() => Advisor.Analyze(results));
         Items.Clear();
-        foreach (var s in Advisor.Analyze(results))
+        foreach (var s in suggestions)
             Items.Add(new SuggestionViewModel(s, this));
         EmptyText = Items.Count == 0 ? Loc.T("Şu an önerilecek bir şey yok; diskleriniz iyi görünüyor.") : "";
         OnPropertyChanged(nameof(HasItems));
@@ -79,17 +92,12 @@ public sealed partial class AdviceViewModel : ObservableObject
                 break;
 
             case SuggestionAction.Compress:
-                if (item.IsRunning)
-                {
-                    _cts?.Cancel();
-                    return;
-                }
                 if (Items.Any(i => i.IsRunning))
                 {
-                    await Dialogs.InfoAsync(Loc.T("Bir sıkıştırma sürüyor"), Loc.T("Aynı anda tek klasör sıkıştırılabilir."));
+                    await _dialogs.InfoAsync(Loc.T("Bir sıkıştırma sürüyor"), Loc.T("Aynı anda tek klasör sıkıştırılabilir."));
                     return;
                 }
-                if (!await Dialogs.ConfirmAsync(Loc.T("Klasörü sıkıştır"),
+                if (!await _dialogs.ConfirmAsync(Loc.T("Klasörü sıkıştır"),
                         Loc.F("{0}\n\nKlasördeki dosyalar Windows'un şeffaf sıkıştırmasıyla küçültülecek. Dosyalar aynen kullanılabilir, ", s.Path) +
                         Loc.T("silinen ya da değişen bir şey olmaz. Büyük klasörlerde birkaç dakika sürebilir; bu sırada oyunu/programı açmayın.\n\n") +
                         Loc.F("Geri almak için: compact /u /s:\"{0}\" /exe", s.Path),
@@ -98,11 +106,27 @@ public sealed partial class AdviceViewModel : ObservableObject
 
                 item.IsRunning = true;
                 item.Status = Loc.T("Sıkıştırılıyor…");
-                _cts = new CancellationTokenSource();
-                var progress = new Progress<string>(line => item.Status = line.Length > 120 ? line[..120] + "…" : line);
-                var r = await Compressor.CompressAsync(s.Path!, progress, _cts.Token);
-                item.IsRunning = false;
-                item.Status = Loc.F("{0} Açılan alan: {1}", r.Message, SizeFormatter.Format(r.FreedBytes));
+                using (_cts = new CancellationTokenSource())
+                using (RunningOperations.Begin(Loc.F("{0} sıkıştırılıyor.", s.Path)))
+                {
+                    try
+                    {
+                        // Bitince yazılan sonucun üstüne geç kalan bir ilerleme satırı gelmesin.
+                        var progress = new Progress<string>(line => { if (item.IsRunning) item.Status = line.Length > 120 ? line[..120] + "…" : line; });
+                        var r = await _compress(s.Path!, progress, _cts.Token);
+                        item.IsRunning = false;
+                        item.Status = Loc.F("{0} Açılan alan: {1}", r.Message, SizeFormatter.Format(r.FreedBytes));
+                    }
+                    catch (Exception ex)
+                    {
+                        item.Status = Loc.T("Sıkıştırılamadı: ") + ex.Message;
+                    }
+                    finally
+                    {
+                        item.IsRunning = false;
+                        _cts = null;
+                    }
+                }
                 SpaceChanged?.Invoke(this, EventArgs.Empty);
                 break;
         }
@@ -256,7 +280,7 @@ public sealed partial class HistoryViewModel : ObservableObject
                 Grown = c.Grown.Select(f => new ChangeRow { Path = f.Path, Delta = f.Delta, Note = ChangeNote(f) }).ToList(),
                 Shrunk = c.Shrunk.Select(f => new ChangeRow { Path = f.Path, Delta = f.Delta, Note = ChangeNote(f) }).ToList(),
                 TypesText = string.Join(" · ", c.TypeChanges.Take(6).Select(t =>
-                    $"{t.Type} {(t.Delta >= 0 ? "+" : "−")}{SizeFormatter.Format(Math.Abs(t.Delta))}")),
+                    $"{Loc.T(t.Type)} {(t.Delta >= 0 ? "+" : "−")}{SizeFormatter.Format(Math.Abs(t.Delta))}")),
             });
         }
     }
@@ -287,7 +311,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         LastRunText = s.LastRun is { } t ? Loc.F("Son zamanlanmış tarama: {0:dd.MM.yyyy HH:mm} — {1}", t, s.LastResult) : Loc.T("Henüz zamanlanmış tarama yapılmadı.");
 
     [RelayCommand]
-    private void SaveSchedule()
+    private async Task SaveSchedule()
     {
         var s = ScheduledScan.Load();
         s.Enabled = ScheduleEnabled;
@@ -296,15 +320,15 @@ public sealed partial class HistoryViewModel : ObservableObject
         s.Hour = Hour;
         s.NotifyFreePercent = (int)Math.Clamp(NotifyFreePercent, 1, 50);
         s.NotifyJunkGb = (int)Math.Clamp(NotifyJunkGb, 1, 500);
-        ScheduledScan.Save(s);
 
-        string? err = ScheduleEnabled
-            ? ScheduledScan.Register(s, Environment.ProcessPath ?? "")
-            : ScheduledScan.Unregister();
+        ScheduleStatus = Loc.T("Kaydediliyor…");
+        string? err;
+        try { err = await Task.Run(() => ScheduledScan.Apply(s, Environment.ProcessPath ?? "")); }
+        catch (Exception ex) { err = ex.Message; }
         ScheduleStatus = err is not null
-            ? Loc.T("Görev Zamanlayıcı hatası: ") + err
-            : ScheduleEnabled
-                ? Loc.F("Kaydedildi. TrashPanda {0} saat {1:00}:00'da arka planda tarayacak (bilgisayar açıksa).", FrequencyText(), Hour)
+            ? Loc.T("Kaydedilemedi; Görev Zamanlayıcı hatası: ") + err
+            : s.Enabled
+                ? Loc.F("Kaydedildi. TrashPanda {0} saat {1:00}:00'da arka planda tarayacak; bilgisayar o saatte kapalıysa sonraki açılışta.", FrequencyText(), Hour)
                 : Loc.T("Zamanlanmış tarama kapatıldı.");
     }
 

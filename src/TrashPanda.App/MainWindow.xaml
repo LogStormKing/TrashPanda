@@ -31,11 +31,11 @@
         </ContextMenu>
 
         <Style x:Key="Muted" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedText}" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
         </Style>
 
         <Style x:Key="NavGroup" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedText}" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Margin" Value="12,14,0,4" />
         </Style>
@@ -83,7 +83,7 @@
             <Setter Property="Padding" Value="16,12" />
         </Style>
         <Style x:Key="MetricLabel" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedText}" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
             <Setter Property="FontSize" Value="12" />
         </Style>
         <Style x:Key="MetricValue" TargetType="TextBlock">
@@ -92,7 +92,7 @@
             <Setter Property="Margin" Value="0,2,0,0" />
         </Style>
         <Style x:Key="MetricSub" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedText}" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
@@ -440,8 +440,8 @@
                                                     <TextBlock Text="{Binding GainText}" FontSize="16" FontWeight="SemiBold" TextAlignment="Right" />
                                                     <TextBlock Text="{l:T 'açılabilir'}" Style="{StaticResource Muted}" FontSize="11" TextAlignment="Right" Margin="0,0,0,8" />
                                                     <ui:Button Content="{Binding ActionText}" Command="{Binding ActCommand}" HorizontalAlignment="Stretch" Margin="0,0,0,4"
-                                                               Visibility="{Binding HasAction, Converter={StaticResource BoolToVis}}" />
-                                                    <ui:Button Content="{l:T 'Durdur'}" Appearance="Danger" Command="{Binding ActCommand}" HorizontalAlignment="Stretch" Margin="0,0,0,4"
+                                                               Visibility="{Binding ShowAction, Converter={StaticResource BoolToVis}}" />
+                                                    <ui:Button Content="{l:T 'Durdur'}" Appearance="Danger" Command="{Binding StopCommand}" HorizontalAlignment="Stretch" Margin="0,0,0,4"
                                                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}" />
                                                     <ui:Button Content="{l:T 'Komutu kopyala'}" Command="{Binding CopyCommandCommand}" HorizontalAlignment="Stretch"
                                                                Visibility="{Binding HasCommand, Converter={StaticResource BoolToVis}}" />
@@ -856,10 +856,10 @@
                                                                    Visibility="{Binding Category.RequiresAdmin, Converter={StaticResource BoolToVis}}" />
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding Description}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="12" />
-                                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}">
-                                                    <ui:SymbolIcon Symbol="Warning24" FontSize="13" Foreground="#E3A008" Margin="0,0,5,0" />
-                                                    <TextBlock Text="{Binding Note}" FontSize="12" Foreground="#E3A008" />
-                                                </StackPanel>
+                                                <DockPanel Margin="0,4,0,0" Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}">
+                                                    <ui:SymbolIcon Symbol="Warning24" FontSize="13" Foreground="#E3A008" Margin="0,0,5,0" VerticalAlignment="Top" />
+                                                    <TextBlock Text="{Binding Note}" FontSize="12" Foreground="#E3A008" TextWrapping="Wrap" />
+                                                </DockPanel>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" Margin="16,0,0,0" VerticalAlignment="Center" MinWidth="110">
                                                 <TextBlock Text="{Binding Size, Converter={StaticResource Bytes}}" FontSize="15" FontWeight="SemiBold" TextAlignment="Right" />
@@ -886,11 +886,7 @@
                             </ui:Button>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="{l:T 'Silme yöntemi:'}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                <ComboBox SelectedIndex="{Binding ModeIndex}" Width="330">
-                                    <ComboBoxItem Content="{l:T 'Karantinaya al (7 gün geri alınabilir)'}" />
-                                    <ComboBoxItem Content="{l:T 'Çöp Kutusu\'na gönder'}" />
-                                    <ComboBoxItem Content="{l:T 'Kalıcı sil (yer hemen açılır)'}" />
-                                </ComboBox>
+                                <ComboBox ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex}" Width="330" DisplayMemberPath="Text" />
                                 <StackPanel Orientation="Horizontal" Margin="20,0,0,0" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
                                     <ui:ProgressRing IsIndeterminate="True" Width="18" Height="18" Margin="0,0,8,0" />
                                     <TextBlock Text="{Binding BusyText}" VerticalAlignment="Center" />
@@ -911,12 +907,7 @@
                     </Grid.RowDefinitions>
 
                     <DockPanel Grid.Row="0" Margin="0,0,0,10">
-                        <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
-                            <TextBlock Text="{l:T 'Aynı içeriğe sahip dosyalar'}" FontSize="15" FontWeight="SemiBold" />
-                            <TextBlock Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
-                                       Text="{l:T 'Üstte seçili sürücülerde, içeriği bire bir aynı olan dosyaları bulur (adları farklı olsa bile). Her gruptan en az bir dosya kalır.'}" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
                             <TextBlock Text="{l:T 'En küçük boyut:'}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <ComboBox SelectedIndex="{Binding MinSizeIndex}" Width="110" Margin="0,0,12,0"
                                       IsEnabled="{Binding IsRunning, Converter={StaticResource Not}}">
@@ -925,12 +916,18 @@
                                 <ComboBoxItem Content="{l:T '10 MB'}" />
                                 <ComboBoxItem Content="{l:T '100 MB'}" />
                             </ComboBox>
-                            <CheckBox Content="{l:T 'Sistem ve program klasörlerini atla'}" IsChecked="{Binding ExcludeSystem}" Margin="0,0,12,0"
+                            <CheckBox Content="{l:T 'Sistem, oyun ve proje klasörlerini atla'}" IsChecked="{Binding ExcludeSystem}" Margin="0,0,12,0"
+                                      ToolTip="{l:T 'Windows, Program Files, Steam ve Epic oyunları, .git ve node_modules gibi klasörler. Buradaki kopyalar silinirse program ya da proje bozulur.'}"
                                       IsEnabled="{Binding IsRunning, Converter={StaticResource Not}}" />
                             <ui:Button Content="{l:T 'Kopyaları bul'}" Appearance="Primary" Icon="{ui:SymbolIcon Search24}" Command="{Binding FindCommand}"
                                        Visibility="{Binding IsRunning, Converter={StaticResource InverseBoolToVis}}" />
                             <ui:Button Content="{l:T 'Durdur'}" Appearance="Danger" Icon="{ui:SymbolIcon Stop24}" Command="{Binding FindCancelCommand}"
                                        Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{l:T 'Aynı içeriğe sahip dosyalar'}" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
+                                       Text="{l:T 'Üstte seçili sürücülerde, içeriği bire bir aynı olan dosyaları bulur (adları farklı olsa bile). Her gruptan en az bir dosya kalır.'}" />
                         </StackPanel>
                     </DockPanel>
 
@@ -954,49 +951,56 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                                  Visibility="{Binding HasGroups, Converter={StaticResource BoolToVis}}">
-                        <ItemsControl ItemsSource="{Binding Groups}" VirtualizingPanel.IsVirtualizing="True">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type vm:DuplicateGroupViewModel}">
-                                    <Border Margin="0,0,8,8" Padding="12,8" CornerRadius="6"
-                                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                                        <StackPanel>
-                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                                <TextBlock Text="{Binding Files[0].Name}" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding Header}" Style="{StaticResource Muted}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
-                                                <TextBlock Text="{l:T '  ⚠ Tüm kopyalar seçili; en az birini bırakın'}" Foreground="#E5534B" FontSize="12" VerticalAlignment="Center"
-                                                           Visibility="{Binding AllSelected, Converter={StaticResource BoolToVis}}" />
-                                            </StackPanel>
-                                            <ItemsControl ItemsSource="{Binding Files}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate DataType="{x:Type vm:DuplicateFileViewModel}">
-                                                        <Grid Margin="0,1" Background="Transparent">
-                                                            <Grid.ContextMenu>
-                                                                <ContextMenu>
-                                                                    <MenuItem Header="{l:T 'Dosya Gezgini\'nde göster'}" Command="{Binding ShowInExplorerCommand}" />
-                                                                </ContextMenu>
-                                                            </Grid.ContextMenu>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto" />
-                                                                <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="110" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <CheckBox IsChecked="{Binding IsSelected}" MinWidth="0" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                                            <TextBlock Grid.Column="1" Text="{Binding FullPath}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Grid.Column="2" Text="{Binding LastWriteTime, StringFormat=dd.MM.yyyy HH:mm}" Style="{StaticResource Muted}"
-                                                                       FontSize="12" TextAlignment="Right" VerticalAlignment="Center" />
-                                                        </Grid>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
+                    <!-- Binlerce grup olabilir: yalnızca görünen satırlar oluşturulur. -->
+                    <ItemsControl Grid.Row="1" ItemsSource="{Binding Groups}" Visibility="{Binding HasGroups, Converter={StaticResource BoolToVis}}"
+                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False"><ItemsPresenter /></ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:DuplicateGroupViewModel}">
+                                <Border Margin="0,0,8,8" Padding="12,8" CornerRadius="6"
+                                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                            <TextBlock Text="{Binding Files[0].Name}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Header}" Style="{StaticResource Muted}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{l:T '  ⚠ Tüm kopyalar seçili; en az birini bırakın'}" Foreground="#E5534B" FontSize="12" VerticalAlignment="Center"
+                                                       Visibility="{Binding AllSelected, Converter={StaticResource BoolToVis}}" />
+                                        </StackPanel>
+                                        <ItemsControl ItemsSource="{Binding Files}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:DuplicateFileViewModel}">
+                                                    <Grid Margin="0,1" Background="Transparent">
+                                                        <Grid.ContextMenu>
+                                                            <ContextMenu>
+                                                                <MenuItem Header="{l:T 'Dosya Gezgini\'nde göster'}" Command="{Binding ShowInExplorerCommand}" />
+                                                            </ContextMenu>
+                                                        </Grid.ContextMenu>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="110" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <CheckBox IsChecked="{Binding IsSelected}" MinWidth="0" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding FullPath}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding LastWriteTime, StringFormat=dd.MM.yyyy HH:mm}" Style="{StaticResource Muted}"
+                                                                   FontSize="12" TextAlignment="Right" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
+                    </ItemsControl>
 
                     <Border Grid.Row="2" Margin="0,10,0,0" Padding="14,10" CornerRadius="6"
                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
@@ -1009,14 +1013,11 @@
                                 </TextBlock>
                             </ui:Button>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <ui:Button Content="{l:T 'Akıllı seçim (en eskisi kalsın)'}" Command="{Binding SmartSelectCommand}" Margin="0,0,6,0" />
+                                <ui:Button Content="{l:T 'Akıllı seçim (en eskisi kalsın)'}" Command="{Binding SmartSelectCommand}" Margin="0,0,6,0"
+                                           ToolTip="{l:T 'Program, oyun ve proje klasörlerindeki dosyaları seçmez.'}" />
                                 <ui:Button Content="{l:T 'Hiçbirini seçme'}" Command="{Binding SelectNoneCommand}" Margin="0,0,16,0" />
                                 <TextBlock Text="{l:T 'Silme yöntemi:'}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <ComboBox SelectedIndex="{Binding ModeIndex}" Width="300">
-                                    <ComboBoxItem Content="{l:T 'Karantinaya al (7 gün geri alınabilir)'}" />
-                                    <ComboBoxItem Content="{l:T 'Çöp Kutusu\'na gönder'}" />
-                                    <ComboBoxItem Content="{l:T 'Kalıcı sil (yer hemen açılır)'}" />
-                                </ComboBox>
+                                <ComboBox ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex}" Width="300" DisplayMemberPath="Text" />
                                 <TextBlock Text="{Binding SummaryText}" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0"
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
@@ -1116,18 +1117,19 @@
                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Top" Text="{l:T 'Sürücü doluluğu zaman içinde'}" FontWeight="SemiBold" Margin="0,0,0,6" />
-                            <ctl:UsageChart Series="{Binding Series}" />
+                            <ctl:UsageChart Series="{Binding Series}" TextBrush="{DynamicResource TextFillColorPrimaryBrush}"
+                                            MutedBrush="{DynamicResource MutedText}" GridBrush="{DynamicResource BarTrackBrush}" />
                         </DockPanel>
                     </Border>
 
                     <!-- Karşılaştırma seçimi -->
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,12,8">
+                    <DockPanel Grid.Row="1" Margin="0,0,12,8">
                         <TextBlock Text="{l:T 'Karşılaştır:'}" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox ItemsSource="{Binding Snapshots}" SelectedItem="{Binding OlderSnapshot}" Width="230" />
                         <TextBlock Text="→" VerticalAlignment="Center" Margin="8,0" />
                         <ComboBox ItemsSource="{Binding Snapshots}" SelectedItem="{Binding NewerSnapshot}" Width="230" />
                         <TextBlock Text="{Binding CompareText}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
+                    </DockPanel>
 
                     <!-- Karşılaştırma sonucu -->
                     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,12,0">
@@ -1192,12 +1194,12 @@
                                                Text="{l:T 'TrashPanda pencere açmadan diskleri tarar, geçmişe kaydeder ve gerekirse bildirim gösterir.'}" />
                                     <CheckBox Content="{l:T 'Düzenli olarak tara'}" IsChecked="{Binding ScheduleEnabled}" Margin="0,0,0,8" />
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <ComboBox SelectedIndex="{Binding Frequency}" Width="120" Margin="0,0,6,0">
+                                        <ComboBox SelectedIndex="{Binding Frequency}" Width="116" Margin="0,0,6,0">
                                             <ComboBoxItem Content="{l:T 'Her gün'}" />
                                             <ComboBoxItem Content="{l:T 'Her hafta'}" />
                                             <ComboBoxItem Content="{l:T 'Her ay'}" />
                                         </ComboBox>
-                                        <ComboBox SelectedIndex="{Binding DayOfWeek}" Width="120" Margin="0,0,6,0"
+                                        <ComboBox SelectedIndex="{Binding DayOfWeek}" Width="116" Margin="0,0,6,0"
                                                   Visibility="{Binding IsWeekly, Converter={StaticResource BoolToVis}}">
                                             <ComboBoxItem Content="{l:T 'Pazartesi'}" />
                                             <ComboBoxItem Content="{l:T 'Salı'}" />
@@ -1211,12 +1213,12 @@
                                     </StackPanel>
                                     <TextBlock Text="{l:T 'Bildir:'}" Margin="0,6,0,4" />
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                        <TextBlock Text="{l:T 'Boş alan %'}" VerticalAlignment="Center" Width="130" />
+                                        <TextBlock Text="{l:T 'Boş alan %'}" VerticalAlignment="Center" Width="110" />
                                         <ui:NumberBox Value="{Binding NotifyFreePercent}" Minimum="1" Maximum="50" Width="120" SpinButtonPlacementMode="Inline" />
                                         <TextBlock Text="{l:T ' altına inerse'}" VerticalAlignment="Center" Style="{StaticResource Muted}" />
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                        <TextBlock Text="{l:T 'Çöp (GB)'}" VerticalAlignment="Center" Width="130" />
+                                        <TextBlock Text="{l:T 'Çöp (GB)'}" VerticalAlignment="Center" Width="110" />
                                         <ui:NumberBox Value="{Binding NotifyJunkGb}" Minimum="1" Maximum="500" Width="120" SpinButtonPlacementMode="Inline" />
                                         <TextBlock Text="{l:T ' üstüne çıkarsa'}" VerticalAlignment="Center" Style="{StaticResource Muted}" />
                                     </StackPanel>

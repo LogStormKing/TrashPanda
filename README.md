@@ -57,6 +57,7 @@ dotnet test TrashPanda.slnx -c Release
 | `src/TrashPanda.Core` | Tarama, temizlik, karantina, geçmiş ve diğer mantık |
 | `src/TrashPanda.App` | WPF arayüzü |
 | `tests/TrashPanda.Core.Tests` | xUnit testleri (geçici klasörlerde çalışır) |
+| `tests/TrashPanda.App.Tests` | Ekranların xUnit testleri (gerçek karantinaya ve ayarlara dokunmaz) |
 | `build` | Yayınlama ve kurulum betikleri |
 
 Kullandığım kütüphaneler: [WPF-UI](https://github.com/lepoco/wpfui), CommunityToolkit.Mvvm, System.IO.Hashing.

@@ -12,9 +12,15 @@ namespace TrashPanda.App.ViewModels;
 
 public partial class JunkViewModel : ObservableObject
 {
-    public JunkViewModel(bool isAdmin)
+    private readonly IDialogs _dialogs;
+    private readonly Func<IReadOnlyList<JunkMeasurement>> _measure;
+
+    /// <param name="measure">Çöpü ölçer; verilmezse tüm katalog.</param>
+    public JunkViewModel(bool isAdmin, IDialogs? dialogs = null, Func<IReadOnlyList<JunkMeasurement>>? measure = null)
     {
         IsAdmin = isAdmin;
+        _dialogs = dialogs ?? WindowDialogs.Instance;
+        _measure = measure ?? (() => JunkScanner.MeasureAll(JunkCatalog.All, CancellationToken.None));
         CategoriesView = CollectionViewSource.GetDefaultView(Categories);
         CategoriesView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(JunkCategoryViewModel.Group)));
     }
@@ -37,15 +43,31 @@ public partial class JunkViewModel : ObservableObject
 
     [ObservableProperty] public partial string BusyText { get; set; } = "";
 
-    /// <summary>0 = karantina, 1 = Çöp Kutusu, 2 = kalıcı sil.</summary>
+    public IReadOnlyList<DeleteModeOption> Modes { get; } = DeleteModeOption.CreateAll();
     [ObservableProperty] public partial int ModeIndex { get; set; }
 
-    private DeleteMode SelectedMode => ModeIndex switch
+    private DeleteMode SelectedMode => Modes[Math.Clamp(ModeIndex, 0, Modes.Count - 1)].Mode;
+
+    /// <summary>Temizlik başlayınca ve bitince artar: bir ölçüm sürerken değiştiyse o ölçüm eskimiştir.</summary>
+    public int CleanVersion { get; private set; }
+
+    /// <summary>Disk taramasıyla birlikte ölçülen listeyi gösterir ve gösterilen ölçümü döndürür.</summary>
+    /// <param name="version">Ölçüm başlarken <see cref="CleanVersion"/> değeri.</param>
+    public async Task<IReadOnlyList<JunkMeasurement>> LoadScannedAsync(IReadOnlyList<JunkMeasurement> measured, int version)
     {
-        1 => DeleteMode.RecycleBin,
-        2 => DeleteMode.Permanent,
-        _ => DeleteMode.Quarantine,
-    };
+        // Süren temizlik bitince listeyi kendisi yeniler; temizlenmiş öğeler eski ölçümle geri gelmesin.
+        while (version != CleanVersion && !IsBusy)
+        {
+            version = CleanVersion;
+            measured = await Task.Run(_measure);
+        }
+        if (!IsBusy) Load(measured);
+        return measured;
+    }
+
+    /// <summary>Seçilen kategorilerin onayda gösterilen listesi ve uyarıları.</summary>
+    private static string Describe(IEnumerable<JunkCategoryViewModel> selected) => string.Join("\n", selected.Select(c =>
+        $"• {c.Name} ({SizeFormatter.Format(c.Size)})" + (c.Category.Warning is { } w ? $"\n   ⚠ {w}" : "")));
 
     /// <summary>Temizlik bittiğinde (sürücü boş alanlarını yenilemek için).</summary>
     public event EventHandler? Cleaned;
@@ -111,7 +133,7 @@ public partial class JunkViewModel : ObservableObject
         BusyText = Loc.T("Çöp dosyalar hesaplanıyor…");
         try
         {
-            var results = await Task.Run(() => JunkScanner.MeasureAll(JunkCatalog.All, CancellationToken.None));
+            var results = await Task.Run(_measure);
             Load(results);
         }
         finally
@@ -130,7 +152,7 @@ public partial class JunkViewModel : ObservableObject
         if (selected.Count == 0) return;
 
         var mode = SelectedMode;
-        var names = string.Join("\n", selected.Select(c => $"• {c.Name} ({SizeFormatter.Format(c.Size)})"));
+        var names = Describe(selected);
         var modeText = mode switch
         {
             DeleteMode.Quarantine => Loc.F("Dosyalar karantinaya alınacak: {0} gün boyunca 'Karantina' sekmesinden geri yüklenebilir, sonra otomatik silinir. Yer, karantina boşaltılınca açılır.", TrashPanda.Core.Quarantine.QuarantineStore.RetentionDays),
@@ -143,14 +165,16 @@ public partial class JunkViewModel : ObservableObject
         if (emptiesBin && mode != DeleteMode.Permanent)
             modeText += "\n\n⚠ " + Loc.T("Geri Dönüşüm Kutusu ise kalıcı olarak boşaltılır; içindekiler geri getirilemez.");
 
-        var ok = await Dialogs.ConfirmAsync(
+        var ok = await _dialogs.ConfirmAsync(
             Loc.T("Temizliği onayla"),
             Loc.F("Toplam {0} temizlenecek:\n\n{1}\n\n{2}", SizeFormatter.Format(SelectedBytes), names, modeText),
             MainViewModel.ModeButtonText(mode),
-            danger: emptiesBin || mode == DeleteMode.Permanent);
-        if (!ok) return;
+            danger: emptiesBin || mode == DeleteMode.Permanent || selected.Any(c => c.Category.Warning is not null));
+        if (!ok || IsBusy) return;
 
         IsBusy = true;
+        CleanVersion++;
+        using var operation = RunningOperations.Begin(Loc.T("Çöp dosyalar temizleniyor."));
         try
         {
             // Geri Dönüşüm Kutusu en başta boşaltılır; yoksa az önce kutuya gönderilenler de silinirdi.
@@ -170,21 +194,26 @@ public partial class JunkViewModel : ObservableObject
                        Loc.T("İlgili programları kapatıp tekrar deneyebilirsiniz.");
 
             if (result.SkippedItems > 0)
-                msg += Loc.F("\n\n{0} öğe taramadan sonra değiştiği için silinmedi.", SizeFormatter.Count(result.SkippedItems));
+                msg += Loc.F("\n\n{0} öğe taramadan sonra değiştiği, tam okunamadığı ya da hariç tutulduğu için silinmedi.", SizeFormatter.Count(result.SkippedItems));
 
             BusyText = Loc.T("Yeniden hesaplanıyor…");
-            var fresh = await Task.Run(() => JunkScanner.MeasureAll(JunkCatalog.All, CancellationToken.None));
+            var fresh = await Task.Run(_measure);
             Load(fresh);
             Cleaned?.Invoke(this, EventArgs.Empty);
             if (mode == DeleteMode.Quarantine) QuarantineChanged?.Invoke(this, EventArgs.Empty);
 
             IsBusy = false;
-            await Dialogs.InfoAsync(Loc.T("Temizlik tamamlandı"), msg);
+            operation.Dispose();
+            await _dialogs.InfoAsync(Loc.T("Temizlik tamamlandı"), msg);
         }
         finally
         {
+            CleanVersion++;
             IsBusy = false;
             BusyText = "";
         }
     }
+
+    /// <summary>Karantina süresi değişince silme yöntemindeki gün sayısını yeniler.</summary>
+    public void RefreshRetention() { foreach (var m in Modes) m.Refresh(); }
 }

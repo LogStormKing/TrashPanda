@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TrashPanda.Core.Tests" />
+    <InternalsVisibleTo Include="TrashPanda.App.Tests" />
   </ItemGroup>
 
   <ItemGroup>

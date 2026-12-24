@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TrashPanda.Core.Drives;
 using TrashPanda.Core.Localization;
+using TrashPanda.Core.Util;
 
 namespace TrashPanda.App.ViewModels;
 
@@ -59,14 +60,14 @@ public partial class MainViewModel
             if (f.LastWriteTime.Year < 1990 || f.LastWriteTime > cutoff) return false;
         }
         var q = FileSearch.Trim();
-        return q.Length == 0 || f.FullPath.Contains(q, StringComparison.CurrentCultureIgnoreCase);
+        return TextSearch.Matches(f.FullPath, q);
     }
 
     private bool FolderMatches(FolderRowViewModel f)
     {
         if (f.Size < MinSize(FolderSizeIndex)) return false;
         var q = FolderSearch.Trim();
-        return q.Length == 0 || f.FullPath.Contains(q, StringComparison.CurrentCultureIgnoreCase);
+        return TextSearch.Matches(f.FullPath, q);
     }
 
     private void RefreshFileFilter()
@@ -119,7 +120,8 @@ public partial class MainViewModel
             StatusText = Loc.T("Süren tarama bitince tekrar deneyin.");
             return;
         }
-        if (!Directory.Exists(path)) { StatusText = Loc.F("Klasör bulunamadı: {0}", path); return; }
+        await _drivesLoaded; // açılışta gelen istek sürücü listesinden önce varabilir
+        if (!await Task.Run(() => Directory.Exists(path))) { StatusText = Loc.F("Klasör bulunamadı: {0}", path); return; }
 
         var root = Path.GetPathRoot(path) ?? path;
         var isDrive = string.Equals(Path.TrimEndingDirectorySeparator(path), Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase);

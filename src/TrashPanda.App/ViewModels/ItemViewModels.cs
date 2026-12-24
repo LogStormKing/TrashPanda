@@ -91,6 +91,31 @@ public partial class DriveItemViewModel : ObservableObject
     public string UsageText => Loc.F("{0} / {1} dolu", SizeFormatter.Format(Summary.UsedSpace), SizeFormatter.Format(Summary.TotalSize));
     public string FreeText => Loc.F("{0} boş (%{1:0})", SizeFormatter.Format(Summary.FreeSpace), 100 - UsedPercent);
 
+    /// <summary>
+    /// Sürücü listesini yeniler. Yerinde duran sürücülerin seçimi ve tarama sonucu korunur; Dosya Gezgini'nden
+    /// analiz edilen klasör de listede kalır.
+    /// </summary>
+    public static void Merge(System.Collections.ObjectModel.ObservableCollection<DriveItemViewModel> current, IReadOnlyList<DriveSummary> found)
+    {
+        // Aynı harfe başka bir disk takılmış olabilir: boyutu ya da biçimi farklıysa aynı sürücü değildir.
+        static bool Same(DriveSummary a, DriveSummary b) =>
+            a.RootPath.Equals(b.RootPath, StringComparison.OrdinalIgnoreCase) && a.TotalSize == b.TotalSize && a.Format == b.Format && a.Label == b.Label;
+
+        foreach (var gone in current.Where(c => c.Summary.Format != MainViewModel.FolderFormat && !found.Any(f => Same(c.Summary, f))).ToList())
+            current.Remove(gone);
+
+        var index = current.Count(c => c.Summary.Format == MainViewModel.FolderFormat);
+        foreach (var d in found)
+        {
+            if (current.FirstOrDefault(c => Same(c.Summary, d)) is { } known)
+            {
+                known.Summary = d;
+                current.Move(current.IndexOf(known), index++);
+            }
+            else current.Insert(index++, new DriveItemViewModel(d));
+        }
+    }
+
     /// <summary>Tarama sırasında zamanlayıcı tarafından çağrılır.</summary>
     public void Tick()
     {
@@ -100,15 +125,21 @@ public partial class DriveItemViewModel : ObservableObject
         Status = Loc.F("{0} dosya · {1}", SizeFormatter.Count(Progress.Files), SizeFormatter.Format(Progress.Bytes));
     }
 
-    public void RefreshSpace()
+    /// <summary>Doluluğu diskten okur. Kopuk bir ağ sürücüsü beklemeyi uzatmasın diye birkaç saniye sonra vazgeçer.</summary>
+    public async Task RefreshSpaceAsync()
     {
-        try
+        var root = Path.GetPathRoot(Summary.RootPath) ?? Summary.RootPath;
+        var read = Task.Run(() =>
         {
-            var d = new DriveInfo(Summary.RootPath);
-            if (d.IsReady)
-                Summary = Summary with { TotalSize = d.TotalSize, FreeSpace = d.TotalFreeSpace };
-        }
-        catch { }
+            try
+            {
+                var d = new DriveInfo(root);
+                return d.IsReady ? (d.TotalSize, d.TotalFreeSpace) : ((long, long)?)null;
+            }
+            catch { return null; }
+        });
+        if (await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(5))) == read && await read is var (total, free))
+            Summary = Summary with { TotalSize = total, FreeSpace = free };
     }
 }
 
@@ -309,9 +340,10 @@ public partial class JunkCategoryViewModel : ObservableObject
         var c = m.Category;
         NeedsAdmin = c.RequiresAdmin && !isAdmin;
         CanSelect = m.TotalBytes > 0 && !NeedsAdmin;
-        IsSelected = CanSelect && c.Risk == RiskLevel.Safe;
+        IsSelected = CanSelect && m.Risk == RiskLevel.Safe;
 
-        Note = NeedsAdmin
+        Note = m.Note is { Length: > 0 } note ? note
+            : NeedsAdmin
             ? Loc.T("Yönetici yetkisi gerekiyor (gösterilen boyut eksik olabilir)")
             : m.TotalBytes == 0 ? Loc.T("Temizlenecek bir şey yok")
             : m.HadAccessDenied ? Loc.T("Bazı dosyalara erişilemedi")
@@ -323,7 +355,7 @@ public partial class JunkCategoryViewModel : ObservableObject
     public string Group => Category.Group;
     public string Name => Category.Name;
     public string Description => Category.Description;
-    public RiskLevel Risk => Category.Risk;
+    public RiskLevel Risk => Measurement.Risk;
     public long Size => Measurement.TotalBytes;
     public long FileCount => Measurement.FileCount;
     public bool NeedsAdmin { get; }

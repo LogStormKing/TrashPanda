@@ -22,6 +22,18 @@ public sealed class UsageChart : FrameworkElement
         set => SetValue(SeriesProperty, value);
     }
 
+    public static readonly DependencyProperty TextBrushProperty = BrushProperty(nameof(TextBrush), Brushes.White);
+    public static readonly DependencyProperty MutedBrushProperty = BrushProperty(nameof(MutedBrush), Brushes.Gray);
+    public static readonly DependencyProperty GridBrushProperty = BrushProperty(nameof(GridBrush), Brushes.Gray);
+
+    private static DependencyProperty BrushProperty(string name, Brush fallback) => DependencyProperty.Register(
+        name, typeof(Brush), typeof(UsageChart), new FrameworkPropertyMetadata(fallback, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Renkler temadan gelir: açık temada beyaz yazı okunmaz.</summary>
+    public Brush TextBrush { get => (Brush)GetValue(TextBrushProperty); set => SetValue(TextBrushProperty, value); }
+    public Brush MutedBrush { get => (Brush)GetValue(MutedBrushProperty); set => SetValue(MutedBrushProperty, value); }
+    public Brush GridBrush { get => (Brush)GetValue(GridBrushProperty); set => SetValue(GridBrushProperty, value); }
+
     private static readonly Color[] Palette =
     [
         Color.FromRgb(0x4C, 0x9A, 0xFF), Color.FromRgb(0x3F, 0xB9, 0x50), Color.FromRgb(0xE3, 0xA0, 0x08),
@@ -29,21 +41,20 @@ public sealed class UsageChart : FrameworkElement
     ];
 
     private static readonly Typeface Font = new("Segoe UI");
-    private static readonly Brush Muted = Freeze(new SolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xA0)));
-    private static readonly Pen Grid = Freeze(new Pen(new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)), 1));
 
     private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
+        var grid = new Pen(GridBrush, 1);
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
         var series = Series?.Where(s => s.Points.Count > 0).ToList();
         double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         if (series is null || series.Count == 0 || w < 100 || h < 60)
         {
-            Text(dc, Loc.T("Grafik için tarama geçmişi gerekir."), new Point(8, h / 2 - 8), Muted, dip);
+            Text(dc, Loc.T("Grafik için tarama geçmişi gerekir."), new Point(8, h / 2 - 8), MutedBrush, dip);
             return;
         }
 
@@ -66,11 +77,11 @@ public sealed class UsageChart : FrameworkElement
         maxY = minY + step * Math.Ceiling((maxY - minY) / step);
         for (double v = minY; v <= maxY + 0.1; v += step)
         {
-            dc.DrawLine(Grid, new Point(plot.Left, Y(v)), new Point(plot.Right, Y(v)));
-            Text(dc, $"%{v:0}", new Point(4, Y(v) - 8), Muted, dip);
+            dc.DrawLine(grid, new Point(plot.Left, Y(v)), new Point(plot.Right, Y(v)));
+            Text(dc, $"%{v:0}", new Point(4, Y(v) - 8), MutedBrush, dip);
         }
-        Text(dc, t0.ToString("dd.MM.yyyy"), new Point(plot.Left, plot.Bottom + 4), Muted, dip);
-        if (t1 != t0) Text(dc, t1.ToString("dd.MM.yyyy"), new Point(plot.Right - 62, plot.Bottom + 4), Muted, dip);
+        Text(dc, t0.ToString("dd.MM.yyyy"), new Point(plot.Left, plot.Bottom + 4), MutedBrush, dip);
+        if (t1 != t0) Text(dc, t1.ToString("dd.MM.yyyy"), new Point(plot.Right - 62, plot.Bottom + 4), MutedBrush, dip);
 
         double legendX = plot.Left;
         for (int i = 0; i < series.Count; i++)
@@ -96,7 +107,7 @@ public sealed class UsageChart : FrameworkElement
             var last = s.Points[^1];
             var label = $"{s.Name}  {SizeFormatter.Format(last.Used)} / {SizeFormatter.Format(last.Total)}";
             dc.DrawRectangle(brush, null, new Rect(legendX, h - 14, 10, 10));
-            var ft = Text(dc, label, new Point(legendX + 14, h - 18), Brushes.White, dip);
+            var ft = Text(dc, label, new Point(legendX + 14, h - 18), TextBrush, dip);
             legendX += ft.Width + 34;
         }
     }

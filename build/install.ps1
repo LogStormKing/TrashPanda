@@ -26,13 +26,17 @@ $startMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "TrashPanda.ln
 $desktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "TrashPanda.lnk"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TrashPanda"
 
-function Stop-TrashPanda {
-    $running = Get-Process TrashPanda -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target }
-    if ($running) {
-        Write-Host "TrashPanda açık; kapatılıyor..."
-        $running | ForEach-Object { $_.CloseMainWindow() | Out-Null }
-        Start-Sleep -Seconds 2
-        $running | Where-Object { -not $_.HasExited } | Stop-Process -Force
+# Açık TrashPanda'nın kapanmasını ister ve bekler. Zorla kapatılmaz: silme ya da geri yükleme yarıda kalabilir.
+function Stop-TrashPanda([string]$quitWith) {
+    # Yönetici olarak açık kopyanın yolu okunamaz (boş gelir); o da kurulu kopya olabilir.
+    $find = { Get-Process TrashPanda -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path -eq $target } }
+    if (-not (& $find)) { return }
+
+    Write-Host "TrashPanda açık; kapanması isteniyor. Süren bir işlem varsa TrashPanda penceresinde sorulur..."
+    try { Start-Process $quitWith "--quit" -NoNewWindow -Wait } catch { }
+    while (& $find) {
+        if ($Quiet) { throw "TrashPanda açık. Kapatıp yeniden deneyin." }
+        Read-Host "TrashPanda hâlâ açık. Kapatın, sonra Enter'a basın (vazgeçmek için Ctrl+C)" | Out-Null
     }
 }
 
@@ -47,7 +51,7 @@ function New-Shortcut([string]$path, [string]$exe) {
 }
 
 if ($Uninstall) {
-    Stop-TrashPanda
+    Stop-TrashPanda $target
     Remove-Item $startMenu, $desktopLnk -Force -ErrorAction SilentlyContinue
     foreach ($k in "Directory\shell\TrashPanda", "Directory\Background\shell\TrashPanda", "Drive\shell\TrashPanda") {
         Remove-Item "HKCU:\Software\Classes\$k" -Recurse -Force -ErrorAction SilentlyContinue
@@ -75,7 +79,7 @@ if (-not $Exe) {
 }
 if (-not $Exe -or -not (Test-Path $Exe)) { throw "Kurulacak TrashPanda exe dosyası bulunamadı. -Exe ile yolunu verin." }
 
-Stop-TrashPanda
+Stop-TrashPanda (Resolve-Path $Exe).ProviderPath
 New-Item -ItemType Directory -Force $installDir | Out-Null
 Copy-Item $Exe $target -Force
 Copy-Item $PSCommandPath (Join-Path $installDir "install.ps1") -Force
