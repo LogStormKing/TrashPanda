@@ -1,23 +1,33 @@
 TrashPanda, diski neyin doldurduğunu gösteren ve geçici dosyaları temizlemeye yardımcı olan küçük bir öğrenci projesi. Hataları olabilir; önemli dosyalarınızın yedeğini almanızı öneririm.
 
-## 0.1.2'de neler değişti?
+## 0.1.3'te neler değişti?
 
-**Düzeltilen hatalar**
-- Kopya bulucu, aynı dosyaya iki ayrı yoldan ulaştığında onu iki kopya sanabiliyordu.
-- Kopyalar silinmeden önce, silinecek ve kalacak dosyanın değişmediğine yeniden bakılıyor.
-- Ayar dosyası bozulursa karantina süresi 7 güne dönüp öğeler erken silinebiliyordu.
-- Ana sayfadaki değişim, taranmayan sürücüleri boşalmış gibi sayabiliyordu.
-- Sürücüye sağ tıklayıp "analiz et" deyince yanlış klasör taranabiliyordu.
-- Ağ sürücülerindeki karantina, uygulama yeniden açılınca listelenmiyordu.
+Bu sürüm, dosya kaybına yol açabilen hataları düzeltiyor. Eski bir sürüm kullanıyorsanız güncellemenizi öneririm.
+
+**Dosya kaybına yol açabilen hatalar**
+- Adı nokta ya da boşlukla biten bir klasör silinirken yanındaki başka bir klasör silinebiliyordu.
+- `TEMP` ayarı kişisel bir klasörü gösteriyorsa oradaki dosyalar "güvenli çöp" sayılabiliyordu.
+- Yarım kalan bir karantina silmesinden sonra eksik geri yükleme "başarılı" görünüyordu.
+- Kopya bulucu, proje (`.git`) ve oyun dosyalarını da silinecek kopya olarak seçebiliyordu.
+- İndirilenler, Resimler, OneDrive gibi klasörler bütün olarak silinebiliyordu; koruma, bağlantılar üzerinden aşılabiliyordu.
+- Okunamayan alt klasörlerde yeni dosya olabileceği hesaba katılmıyordu.
+
+**Düzeltilen diğer hatalar**
+- Sıkıştırmadaki "Durdur" düğmesi çalışmıyordu.
+- Türkçe Windows'ta arama I/ı harfleri yüzünden bazı sonuçları bulmuyordu.
+- Arızalı diskte "Sağlıklı" yazabiliyordu.
+- Açılan alan olduğundan fazla gösterilebiliyordu.
+- Dil değişince geçmiş karşılaştırması bozuluyordu.
+- Açık temada grafik yazıları okunmuyordu; bazı sayfalarda yazılar kırpılıyordu.
 
 **Diğer değişiklikler**
-- Uygulama tek kopya çalışıyor; ikinci kez açınca var olan pencere öne geliyor.
-- Karantinadan kalıcı silmeler de silme günlüğüne yazılıyor.
-- Boş program klasörleri artık baştan seçili gelmiyor.
-- Farklı yöntemle yapılmış taramalar karşılaştırılırken not gösteriliyor.
-- Eksik İngilizce çeviriler tamamlandı.
+- Süren bir işlem varken kapatmak isterseniz uygulama önce soruyor; kurulum da uygulamayı zorla kapatmıyor.
+- Zamanlanmış tarama pilde de çalışıyor, kaçırılan tarama sonradan yapılıyor.
+- Süresi dolan karantina öğeleri uygulama açıkken de siliniyor; sonradan takılan sürücüdeki karantina listeleniyor.
+- Yönetici modunda program dosyaları yalnızca yöneticilerin yazabildiği bir klasöre açılıyor.
+- Windows Update önbelleği, güncelleme servisi durdurularak temizleniyor.
 
-0.1.0 kuruluysa kaldırmadan önce bu sürümü üzerine kurun; o sürümün kaldırıcısı yarıda kalabiliyordu.
+Güncellemeden önce açık olan TrashPanda'yı kapatın (görev çubuğunun yanındaki simgede kalmış olabilir). 0.1.0 kuruluysa kaldırmadan önce bu sürümü üzerine kurun; o sürümün kaldırıcısı yarıda kalabiliyordu.
 
 ## Hangi dosya?
 
@@ -29,4 +39,4 @@ Windows 10 (2004) veya Windows 11, 64 bit gerekir. Uygulamanın dijital imzası 
 
 ---
 
-**English:** A small student project that shows what fills your disk and helps clean temporary files. This version fixes several bugs, including one where the duplicate finder could treat a single file as two copies. Please keep backups of important files. Extract the zip and run `Kur.cmd` to install, or run the `.exe` directly.
+**English:** A small student project that shows what fills your disk and helps clean temporary files. This version fixes several bugs that could cause data loss, for example when deleting a folder whose name ends with a dot, so updating is recommended. Close TrashPanda before updating. Please keep backups of important files. Extract the zip and run `Kur.cmd` to install, or run the `.exe` directly.

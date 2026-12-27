@@ -29,6 +29,32 @@ jobs:
         shell: pwsh
         run: ./build/publish.ps1
 
+      # Derleme makinesi yönetici yetkisiyle çalışır: exe, DLL'lerini yalnızca yöneticilerin yazabildiği klasörden yüklemeli.
+      - name: Start and close the exe as administrator
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $exe = (Get-ChildItem dist/*.exe).FullName
+          $safe = Join-Path $env:windir "Temp\TrashPanda-*"
+          $first = Start-Process $exe -PassThru
+          $null = $first.Handle # çıkış kodu sonradan okunabilsin
+
+          $window = $null
+          for ($i = 0; $i -lt 60 -and -not $window; $i++) {
+            Start-Sleep 1
+            $window = Get-Process (Split-Path $exe -LeafBase) -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0
+          }
+          if (-not $window) { throw "The window did not open." }
+          $dll = ($window.Modules | Where-Object ModuleName -like "wpfgfx*").FileName
+          "wpfgfx: $dll"
+          if ($dll -notlike "$safe\*") { throw "The DLLs were not loaded from the protected folder." }
+
+          $quit = Start-Process $exe "--quit" -PassThru -Wait
+          if (-not $first.WaitForExit(30000)) { throw "The app did not close." }
+          "exit codes: $($quit.ExitCode), $($first.ExitCode)"
+          if ($quit.ExitCode -or $first.ExitCode) { throw "Unexpected exit code." }
+          if (Test-Path $safe) { throw "The protected folder was left behind." }
+
       - uses: actions/upload-artifact@v4
         with:
           name: TrashPanda-win-x64
